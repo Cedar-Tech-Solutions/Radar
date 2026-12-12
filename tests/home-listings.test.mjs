@@ -104,7 +104,7 @@ test("the home page renders the list as links and degrades to nothing without a 
   assert.match(stats, /roundedDown\(count\)/, "every figure is rounded down");
   assert.doesNotMatch(stats, /uptime/i, "no figure Radar does not measure");
   const list = readFileSync(new URL("../app/HomeRecentChecks.tsx", import.meta.url), "utf8");
-  assert.match(list, /<ChromeLink href=\{`\/deals\/\$\{encodeURIComponent\(deal\.slug \|\| deal\.id\)\}`\}/);
+  assert.match(list, /<ChromeLink href=\{`\/\$\{locale\}\/deals\/\$\{encodeURIComponent\(deal\.slug \|\| deal\.id\)\}`\}/);
   assert.match(list, /href=\{`\/en\$\{cityPath\(city\)\}`\}/, "guides are English only, linked directly");
 });
 

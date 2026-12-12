@@ -1,0 +1,330 @@
+/* Consumer UI cleanup (Dec 2026).
+   ---------------------------------------------------------------------------------------------
+   One pass over the public discovery surfaces (home search, filters, the results grid and its
+   cards, and the home page's lower sections) to cut visual noise and restore a clear reading
+   order: what the deal is, where, when, then what to do. It loads after every other sheet, so
+   each rule here is the final word for its selector and needs no extra specificity. Rules are
+   grouped by the surface they shape; nothing here changes markup or behavior beyond the small
+   wrapper classes HomeClient.tsx adds for the schedule line.
+
+   Principles the values follow:
+   - One chip size for every filter control (34px tall, 13px, weight 600), so the toolbar reads
+     as a single set rather than three generations of buttons.
+   - The offer is the headline of a card, the restaurant is its byline; reserved empty lines
+     (min-heights) are gone, so short cards are short.
+   - One content width (1200px) for every home section. */
+
+/* ---------------------------------------------------------------------------------------------
+   Search and filter controls */
+
+.filter-toggle-row {
+  gap: 6px;
+  margin: 14px 0 6px;
+}
+
+.filter-toggle-row label,
+.filter-toggle-row button {
+  min-height: 34px;
+  padding: 6px 11px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+/* The results band is coral in the light theme and near-black in the dark one, so these labels
+   take the band's own text color, softened, rather than --muted (grey on coral is unreadable). */
+.filter-toggle-row-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: inherit;
+  opacity: 0.78;
+}
+
+.filter-toggle-row .toggle-divider {
+  height: 20px;
+}
+
+.toolbar {
+  gap: 12px;
+  margin-top: 12px;
+  padding-top: 14px;
+}
+
+.filters {
+  gap: 8px;
+}
+
+.filters button {
+  min-height: 36px;
+  padding: 7px 14px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.chains-toggle {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* The results heading: the "latest check" kicker carries a date, which an uppercase,
+   wide-tracked label turns into a shout ("LATEST SOURCE CHECK Dec 10"). Sentence case reads it. */
+.results-top .kicker {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: inherit;
+  opacity: 0.8;
+}
+
+/* Phones: cuisine and sort side by side under the search field, rather than three full-width
+   rows that push the first result below the fold. */
+@media (max-width: 570px) {
+  .discovery-panel {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .discovery-panel .filter-search {
+    grid-column: 1 / -1;
+  }
+
+  .discovery-panel select,
+  .discovery-panel .filter-search {
+    min-height: 44px;
+  }
+}
+
+/* Phones: the quick filters become one swipeable row instead of three wrapped lines of chips
+   above the first result. The fade on the right edge says there is more. */
+@media (max-width: 720px) {
+  .filter-toggle-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin-inline: -4px;
+    padding: 2px 24px 4px 4px;
+    -webkit-mask-image: linear-gradient(to right, #000 88%, transparent);
+    mask-image: linear-gradient(to right, #000 88%, transparent);
+  }
+
+  .filter-toggle-row::-webkit-scrollbar {
+    display: none;
+  }
+
+  .filter-toggle-row > * {
+    flex: none;
+  }
+
+  .filters {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-right: 24px;
+    -webkit-mask-image: linear-gradient(to right, #000 88%, transparent);
+    mask-image: linear-gradient(to right, #000 88%, transparent);
+  }
+
+  .filters::-webkit-scrollbar {
+    display: none;
+  }
+
+  .filters button {
+    flex: none;
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------
+   Results grid and deal cards */
+
+.deal-grid {
+  gap: 18px;
+}
+
+.deal {
+  min-height: 0;
+  border-radius: 18px;
+}
+
+.card-media {
+  min-height: 124px;
+}
+
+.card-media:not(.has-photo) .food {
+  min-height: 124px;
+  height: 124px;
+  padding-top: 30px;
+  font-size: 46px;
+}
+
+.deal-copy {
+  display: flex;
+  flex-direction: column;
+  padding: 16px 18px 16px;
+  border-radius: 16px 16px 0 0;
+}
+
+.pill-row {
+  margin: 0 0 10px;
+  gap: 6px;
+}
+
+/* Byline: the restaurant. Large enough to scan a column of cards by name, no longer the loudest
+   thing on the card, and no reserved second line. */
+.deal h3.restaurant-name {
+  min-height: 0;
+  margin: 0 0 4px;
+  font-size: 20px;
+  line-height: 1.2;
+  font-weight: 600;
+}
+
+/* Headline: the offer itself. The dark-theme selector matches the one in site-chrome.css that
+   muted it. */
+.deal-copy p.deal-offer-line,
+html[data-theme="dark"] .deal-copy p.deal-offer-line {
+  min-height: 0;
+  margin: 0 0 10px;
+  font-size: 15px;
+  line-height: 1.35;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* Where, when-today and end date: one compact block of quiet metadata. */
+.deal .deal-copy > p:not(.deal-offer-line) {
+  min-height: 0;
+  margin: 0 0 4px;
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 500;
+}
+
+.deal .deal-copy > p.availability-line {
+  font-weight: 600;
+}
+
+/* The schedule block: a clock, then when (quiet) over what (strong), so a long day range never
+   squeezes into a one-word column beside the price. */
+.deal .time {
+  min-height: 0;
+  margin-top: 12px;
+  padding-top: 12px;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.deal .time > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  color: var(--muted);
+}
+
+.time-body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.time-when {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.time-body b {
+  margin-left: 0;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.deal .time.offer-week {
+  gap: 6px;
+}
+
+.offer-week-row {
+  gap: 8px;
+}
+
+.offer-week-row svg {
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+}
+
+.offer-week-row i {
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.offer-week-row b {
+  font-weight: 600;
+}
+
+.offer-week-row.today i,
+.offer-week-row.today svg {
+  color: var(--coral-strong);
+}
+
+/* Actions sit at the bottom of every card in a row of equal height, whatever the copy above. */
+.card-actions {
+  margin-top: auto;
+  padding-top: 14px;
+  gap: 6px;
+}
+
+.card-actions a,
+.card-actions button {
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+@media (max-width: 720px) {
+  .deal-grid {
+    gap: 14px;
+  }
+
+  .card-media {
+    min-height: 104px;
+  }
+
+  .card-media:not(.has-photo) .food {
+    min-height: 104px;
+    height: 104px;
+    padding-top: 26px;
+    font-size: 38px;
+  }
+
+  .deal h3.restaurant-name {
+    font-size: 19px;
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------
+   Home page sections below the results: one content width, so the page has a single edge. */
+
+.app-teaser {
+  max-width: 1200px;
+  margin-inline: auto;
+}
+
+@media (max-width: 1280px) {
+  .app-teaser {
+    margin-inline: clamp(16px, 4vw, 40px);
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------
+   Section labels: one accent for every kicker. The default was amber while the Pro, community,
+   app and restaurant sections each overrode it to coral, so neighboring sections disagreed.
+   The results band keeps its own light kicker (globals.css), being coral itself. */
+
+.kicker {
+  color: var(--coral-strong);
+}

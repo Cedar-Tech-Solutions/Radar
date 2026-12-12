@@ -111,7 +111,7 @@ export default async function Support({ params }: { params: Promise<{ locale: st
           Privacy requests — access, correction, deletion, portability — go to the same
           address, for the attention of our Privacy Officer. Put &ldquo;privacy request&rdquo; in the
           subject line, so that they are handled on the timelines the{" "}
-          <ChromeLink href="/privacy#rights">Privacy Policy</ChromeLink> commits to.
+          <ChromeLink href={`/${locale}/privacy#rights`}>Privacy Policy</ChromeLink> commits to.
         </p>
 
         <h2 id="coverage">2. Where Radar works</h2>
@@ -242,7 +242,7 @@ export default async function Support({ params }: { params: Promise<{ locale: st
         <p>
           To suggest a restaurant we do not list, use the suggestion form on the home page. If you
           run a restaurant and want to send us its offers or correct its listing, see{" "}
-          <ChromeLink href="/for-restaurants">Radar for restaurants</ChromeLink>.
+          <ChromeLink href={`/${locale}/for-restaurants`}>Radar for restaurants</ChromeLink>.
         </p>
 
         <h2 id="data">8. Your data and deleting your account</h2>
@@ -259,7 +259,7 @@ export default async function Support({ params }: { params: Promise<{ locale: st
           Deleting the account removes your profile, saved deals, tracked areas, alert settings,
           email consent history and delivery history. A few records outlive it in a reduced form, for
           the reasons and periods set out in the{" "}
-          <ChromeLink href="/privacy#retention">Privacy Policy</ChromeLink>: an address that
+          <ChromeLink href={`/${locale}/privacy#retention`}>Privacy Policy</ChromeLink>: an address that
           unsubscribed or bounced stays on our do-not-email list so it is never mailed again, billing
           records are kept as long as tax law requires, and a deal you suggested can stay published
           without your name or email.
@@ -296,7 +296,7 @@ export default async function Support({ params }: { params: Promise<{ locale: st
         <h2 id="restaurants">10. Restaurant owners</h2>
         <p>
           If you run a restaurant we list and something is wrong, or you would like to be listed,{" "}
-          <ChromeLink href="/for-restaurants">Radar for restaurants</ChromeLink> has a form for sending us an
+          <ChromeLink href={`/${locale}/for-restaurants`}>Radar for restaurants</ChromeLink> has a form for sending us an
           offer or a correction, and it reaches us directly. Each one is checked against the source
           you give before anything is published. Restaurants cannot claim or edit their own page
           yet; the restaurant portal is by invitation only. Removal requests are honored — write to{" "}

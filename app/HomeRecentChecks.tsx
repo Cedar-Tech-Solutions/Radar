@@ -34,7 +34,7 @@ export default async function HomeRecentChecks({ listings, locale }: { listings:
             const date = checkedOn(deal.verifiedAt, locale);
             return (
               <li key={deal.id}>
-                <ChromeLink href={`/deals/${encodeURIComponent(deal.slug || deal.id)}`} className="recent-check-link">
+                <ChromeLink href={`/${locale}/deals/${encodeURIComponent(deal.slug || deal.id)}`} className="recent-check-link">
                   <span className="recent-check-restaurant">{deal.restaurant}</span>
                   <span className="recent-check-title">{deal.title}</span>
                 </ChromeLink>

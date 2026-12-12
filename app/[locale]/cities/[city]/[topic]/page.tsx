@@ -4,7 +4,7 @@ import { env } from "cloudflare:workers";
 import { notFound, permanentRedirect } from "next/navigation";
 import { setRequestLocale } from "next-intl/server";
 import { englishOnlyAlternates } from "../../../../alternates";
-import { GUIDES_PATH, cityDeals, cityHomeQuery, cityPath, guideCities, lastChecked, publishedTopics, restaurantCount } from "../../../../city-pages";
+import { GUIDES_PATH, cityDeals, cityFallback, cityHomeQuery, cityPath, guideCities, lastChecked, publishedTopics, restaurantCount } from "../../../../city-pages";
 import ChromeLink from "../../../../ChromeLink";
 import PublicPage from "../../../../PublicPage";
 import { getSiteOrigin, pageMetadata } from "../../../../siteMetadata";
@@ -40,7 +40,12 @@ export default async function CityTopicPage({ params }: { params: Promise<{ loca
   if (locale !== "en") permanentRedirect(`/en${GUIDES_PATH}/${encodeURIComponent(citySlug)}/${encodeURIComponent(slug)}`);
   setRequestLocale(locale);
   const found = await resolve(citySlug, slug);
-  if (!found) notFound();
+  if (!found) {
+    // A topic that has dropped under the minimum: its city's guide, or the index when the city has too.
+    const fallback = await cityFallback(env.DB, citySlug, slug);
+    if (fallback) permanentRedirect(`/en${fallback}`);
+    notFound();
+  }
   const { city, topic, deals, published } = found;
   const origin = (await getSiteOrigin()).origin;
   const date = lastChecked(deals);
@@ -57,8 +62,8 @@ export default async function CityTopicPage({ params }: { params: Promise<{ loca
         <p>
           Each one shows the days it runs and the date Radar last checked it against the restaurant&rsquo;s own
           page. Confirm with the restaurant before you go. This is part of the{" "}
-          <ChromeLink href={cityPath(city)}>{city.name} guide</ChromeLink>, or{" "}
-          <ChromeLink href={cityHomeQuery(city)}>open {city.name} on the map</ChromeLink> to see what is on right now.
+          <ChromeLink href={`/en${cityPath(city)}`}>{city.name} guide</ChromeLink>, or{" "}
+          <ChromeLink href={`/en${cityHomeQuery(city).slice(1)}`}>open {city.name} on the map</ChromeLink> to see what is on right now.
         </p>
         <DealList city={city} deals={deals} />
         <h2>More {city.name} deals</h2>

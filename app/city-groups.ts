@@ -1,4 +1,4 @@
-import type { GuideCity } from "./city-pages";
+import type { GuideCity, UnguidedDeal } from "./city-pages";
 import { regionName } from "./region-names";
 
 // How the city guides' index arranges its cities, and which guides a city page points to.
@@ -95,4 +95,30 @@ export function relatedGuides(cities: readonly GuideCity[], current: GuideCity, 
   const sameCountry = others.filter((city) => city.country === current.country && city.region !== current.region)
     .sort((a, b) => b.deals - a.deals || byName(a, b));
   return [...sameRegion, ...sameCountry].slice(0, count);
+}
+
+/** The deals no guide lists, as the guides index files them (app/[locale]/cities/OtherDeals.tsx). */
+export interface UnguidedRegion { key: string; name: string; deals: UnguidedDeal[] }
+export interface UnguidedCountry { key: string; name: string; regions: UnguidedRegion[]; count: number }
+
+export function groupUnguided(deals: readonly UnguidedDeal[]): { countries: UnguidedCountry[]; nationwide: UnguidedDeal[] } {
+  const nationwide: UnguidedDeal[] = [];
+  const countries = new Map<string, Map<string, UnguidedDeal[]>>();
+  for (const deal of deals) {
+    if (deal.national) { nationwide.push(deal); continue; }
+    const country = deal.country.toUpperCase();
+    const region = deal.region.toUpperCase();
+    const regions = countries.get(country) || new Map<string, UnguidedDeal[]>();
+    regions.set(region, [...(regions.get(region) || []), deal]);
+    countries.set(country, regions);
+  }
+  const grouped = [...countries.entries()].map(([country, regions]): UnguidedCountry => {
+    const list = [...regions.entries()]
+      .map(([region, items]): UnguidedRegion => ({ key: region, name: region ? regionName(region, country) : "Other", deals: items }))
+      .sort((a, b) => (a.key ? 0 : 1) - (b.key ? 0 : 1) || byName(a, b));
+    // A deal with no branch on record has no region; its group is named by the country's heading alone.
+    if (!country) for (const region of list) region.name = "Elsewhere";
+    return { key: country, name: country ? countryName(country) : "Other places", regions: list, count: list.reduce((sum, region) => sum + region.deals.length, 0) };
+  }).sort((a, b) => (a.key ? 0 : 1) - (b.key ? 0 : 1) || b.count - a.count || byName(a, b));
+  return { countries: grouped, nationwide };
 }

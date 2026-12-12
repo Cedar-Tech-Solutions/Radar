@@ -32,7 +32,7 @@ const rel = (file) => slash(relative(root, file));
 
 // The cascade: the order RootShell imported the sheets in before the public site got its own
 // subset, which both shells keep.
-const STYLESHEETS = ["globals", "enhancements", "dashboard", "polish", "portal", "auth", "refinements", "newfeatures", "markets", "pro", "dashboard-visuals", "affiliate", "site-chrome", "staff-workspace"];
+const STYLESHEETS = ["globals", "enhancements", "dashboard", "polish", "portal", "auth", "refinements", "newfeatures", "markets", "pro", "dashboard-visuals", "affiliate", "site-chrome", "staff-workspace", "clean-ui"];
 
 const inventory = await scanPublicSource(root);
 const isKnown = (name) => isPublicClass(name, inventory);
@@ -204,11 +204,11 @@ test("the plugin transforms only stylesheets asked for with ?public", () => {
 // ---------------------------------------------------------------------------------------------
 // (b) The operator root keeps today's cascade
 
-test("the operator shell imports the fourteen stylesheets whole, in today's order", () => {
+test("the operator shell imports the fifteen stylesheets whole, in today's order", () => {
   assert.deepEqual(stylesheetImports(join(root, "app/OperatorShell.tsx")), STYLESHEETS.map((name) => `./${name}.css`));
 });
 
-test("the public shell imports the same fourteen, in the same order, each with ?public", () => {
+test("the public shell imports the same fifteen, in the same order, each with ?public", () => {
   assert.deepEqual(stylesheetImports(join(root, "app/PublicShell.tsx")), STYLESHEETS.map((name) => `./${name}.css?public`));
 });
 
@@ -272,7 +272,7 @@ const position = (css, name) => {
   return at < 0 ? -1 : from + at;
 };
 
-test("the operator stylesheet is the fourteen sheets in today's order, with nothing taken out", () => {
+test("the operator stylesheet is the fifteen sheets in today's order, with nothing taken out", () => {
   // Order: the first class that only one sheet names, found in the built file, sheet by sheet.
   const named = sources.map(({ css }) => new Set(rulesOf(css).flatMap((rule) => selectorClasses(rule.selector))));
   let last = -1;

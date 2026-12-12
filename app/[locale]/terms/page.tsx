@@ -97,7 +97,7 @@ export default async function Terms({ params }: { params: Promise<{ locale: stri
           <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a> or by phone
           at <a href={`tel:${SUPPORT_PHONE.tel}`}>{SUPPORT_PHONE.display}</a>.
           &ldquo;You&rdquo; means the person using the service. Radar is published at radar.cheap. Our{" "}
-          <ChromeLink href="/privacy">Privacy Policy</ChromeLink> is incorporated into these terms by reference.
+          <ChromeLink href={`/${locale}/privacy`}>Privacy Policy</ChromeLink> is incorporated into these terms by reference.
         </p>
 
         <h2 id="service">2. What Radar provides</h2>
@@ -152,7 +152,7 @@ export default async function Terms({ params }: { params: Promise<{ locale: stri
           those limits — unlimited tracked areas, a radius of up to 50 km, alerts on the days and at
           the time you choose, a longer notification history (your last 500 deliveries, against 20
           on the free plan) with CSV export, and two additional accent themes. The current
-          comparison is on our <ChromeLink href="/pro">plans page</ChromeLink>.
+          comparison is on our <ChromeLink href={`/${locale}/pro`}>plans page</ChromeLink>.
         </p>
         <p>
           Radar Pro can be bought in two places, the website and the Radar iOS app, and each is
@@ -163,7 +163,7 @@ export default async function Terms({ params }: { params: Promise<{ locale: stri
           through Stripe, our payment processor. The price, currency, and billing interval are shown
           on Stripe&rsquo;s checkout page before you confirm, and your subscription renews
           automatically at that interval until you cancel. We never receive or store your full card
-          number; see <ChromeLink href="/privacy#payments">Payments</ChromeLink> in our Privacy Policy for the
+          number; see <ChromeLink href={`/${locale}/privacy#payments`}>Payments</ChromeLink> in our Privacy Policy for the
           payment data we do hold.
         </p>
         <p>
@@ -318,7 +318,7 @@ export default async function Terms({ params }: { params: Promise<{ locale: stri
           providers for authentication, hosting, maps and geocoding, payments, email delivery, and
           translation. Those sites and services have their own terms and privacy practices; we do not
           control them and are not responsible for their content or conduct.{" "}
-          <ChromeLink href="/privacy#providers">Service providers</ChromeLink> in our Privacy Policy lists the
+          <ChromeLink href={`/${locale}/privacy#providers`}>Service providers</ChromeLink> in our Privacy Policy lists the
           providers we use.
         </p>
         <p>
@@ -383,7 +383,7 @@ export default async function Terms({ params }: { params: Promise<{ locale: stri
         <p>
           You may stop using Radar at any time, cancel a subscription (from your dashboard, or
           through Apple for one bought in the iOS app), and request deletion of your account data as described in{" "}
-          <ChromeLink href="/privacy#rights">Your rights and choices</ChromeLink>. We may suspend or terminate
+          <ChromeLink href={`/${locale}/privacy#rights`}>Your rights and choices</ChromeLink>. We may suspend or terminate
           access to protect users, comply with law, or prevent misuse. Sections that by their nature
           should survive termination — including the submissions license, intellectual property,
           disclaimers, limitation of liability, indemnity, and this section — continue to apply

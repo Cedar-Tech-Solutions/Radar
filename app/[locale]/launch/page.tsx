@@ -47,7 +47,8 @@ export const metadata = pageMetadata({
 export const dynamic = "force-dynamic";
 
 export default async function Launch({ params }: { params: Promise<{ locale: string }> }) {
-  setRequestLocale((await params).locale);
+  const { locale } = await params;
+  setRequestLocale(locale);
   const appStoreUrl = await appStoreListingUrl();
   if (!appStoreUrl) notFound();
 
@@ -143,7 +144,7 @@ export default async function Launch({ params }: { params: Promise<{ locale: str
         <h2>For restaurants</h2>
         <p>
           Listing a deal is free. A restaurant can send us its offers, or a correction to its
-          listing, through <ChromeLink href="/for-restaurants">Radar for restaurants</ChromeLink>; each one is
+          listing, through <ChromeLink href={`/${locale}/for-restaurants`}>Radar for restaurants</ChromeLink>; each one is
           checked against the source it cites before it is published, which is the difference
           between a listing that ages and one that does not.
         </p>

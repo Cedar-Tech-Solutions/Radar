@@ -4,13 +4,14 @@ import { env } from "cloudflare:workers";
 import { notFound, permanentRedirect } from "next/navigation";
 import { setRequestLocale } from "next-intl/server";
 import { englishOnlyAlternates } from "../../alternates";
-import { GUIDES_PATH, guideCities } from "../../city-pages";
+import { GUIDES_PATH, guideCities, unguidedDeals } from "../../city-pages";
 import ChromeLink from "../../ChromeLink";
 import PublicPage from "../../PublicPage";
 import { getSiteOrigin, pageMetadata } from "../../siteMetadata";
 import { dealPageTitle } from "../../deal-meta";
 import { guidesIndexJson } from "./CityGuide";
 import CityFinder from "./CityFinder";
+import OtherDeals from "./OtherDeals";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +35,8 @@ export default async function CityGuides({ params }: { params: Promise<{ locale:
   setRequestLocale(locale);
   const cities = await load();
   if (!cities.length) notFound();
+  // Every public deal no guide lists, so each is one link from a crawled page (unguidedDeals).
+  const others = await unguidedDeals(env.DB);
   const origin = (await getSiteOrigin()).origin;
   return (
     <PublicPage className="legal city-page city-index">
@@ -47,9 +50,10 @@ export default async function CityGuides({ params }: { params: Promise<{ locale:
         </p>
         <CityFinder cities={cities} />
         <p>
-          Not seeing your city? <ChromeLink href="/">Search any city or postal code</ChromeLink> on the map, or{" "}
-          <ChromeLink href="/?suggest=1">suggest a deal</ChromeLink> for it.
+          Not seeing your city? <ChromeLink href="/en">Search any city or postal code</ChromeLink> on the map, or{" "}
+          <ChromeLink href="/en?suggest=1">suggest a deal</ChromeLink> for it.
         </p>
+        <OtherDeals deals={others} />
       </article>
     </PublicPage>
   );

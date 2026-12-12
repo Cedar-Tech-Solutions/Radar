@@ -15,7 +15,7 @@ registerHooks({
     return nextResolve(specifier, context);
   },
 });
-const { dealPageVisibility, publicDealPredicate } = await import("../app/deal-lifecycle.ts");
+const { dealPageVisibility, dealRemovedAfterPublic, publicDealPredicate } = await import("../app/deal-lifecycle.ts");
 
 const page = code(readFileSync(new URL("../app/[locale]/deals/[slug]/page.tsx", import.meta.url), "utf8"));
 
@@ -27,6 +27,7 @@ function lookup() {
   const sql = source[1]
     .replace("${dealPageVisibility}", dealPageVisibility)
     .replace("${publicDealPredicate}", publicDealPredicate)
+    .replace("${dealRemovedAfterPublic}", dealRemovedAfterPublic)
     .replace(/,r\.name canonical_restaurant[\s\S]*?other_branches\s*/, " ")
     .replace(/LEFT JOIN restaurants r ON r\.id=d\.restaurant_id LEFT JOIN restaurant_locations l ON l\.id=d\.location_id/, "");
   assert.doesNotMatch(sql, /\$\{/);
@@ -41,6 +42,10 @@ function catalogue() {
     INSERT INTO deals VALUES ('stlouis-bank-wings','stlouis-bank-wings','live',1,NULL,NULL);
     INSERT INTO deals VALUES ('deal-00000000-0000-4000-8000-000000000001','old-slug-twin','archived',0,NULL,NULL);
     INSERT INTO deals VALUES ('retired-alone','retired-alone','archived',0,NULL,NULL);
+    INSERT INTO deals VALUES ('deleted-live','deleted-live','live',1,'2026-12-01 10:00:00',NULL);
+    INSERT INTO deals VALUES ('deleted-retired','deleted-retired','expired',0,'2026-12-01 10:00:00',NULL);
+    INSERT INTO deals VALUES ('deleted-draft','deleted-draft','draft',0,'2026-12-01 10:00:00',NULL);
+    INSERT INTO deals VALUES ('back-to-draft','back-to-draft','draft',0,NULL,NULL);
     INSERT INTO deal_aliases VALUES ('stlouis-bank-wings-twin','stlouis-bank-wings',NULL);
     INSERT INTO deal_aliases VALUES ('deal-00000000-0000-4000-8000-000000000001','stlouis-bank-wings',NULL);`);
   return db;
@@ -70,4 +75,24 @@ test("an alias's address finds the deal kept, and says it came by the alias", ()
 test("the page redirects an alias to the kept deal's own address", () => {
   assert.match(page, /import \{ notFound, permanentRedirect \} from "next\/navigation"/);
   assert.match(page, /if \(deal\.via_alias\) \{[\s\S]{0,400}permanentRedirect\(`\/\$\{locale\}\/deals\/\$\{encodeURIComponent\(deal\.slug \|\| deal\.id\)\}/);
+});
+
+// Search Console's "Not found": a deal deleted after it was public had an indexed address. It goes
+// to its city's guide; a deleted draft, and a deal moved back to draft, never were pages and stay 404.
+test("a deal deleted after it was public is marked removed; a draft, deleted or not, is not", () => {
+  const { sql, binds } = lookup();
+  const db = catalogue();
+  const find = (slug) => db.prepare(sql).get(...Array(binds).fill(slug));
+  for (const slug of ["deleted-live", "deleted-retired"]) {
+    assert.equal(find(slug).removed_after_public, 1, slug);
+    assert.equal(find(slug).page_visibility, "hidden", `${slug} has no page of its own`);
+  }
+  for (const slug of ["deleted-draft", "back-to-draft", "retired-alone", "stlouis-bank-wings"]) assert.equal(find(slug).removed_after_public, 0, slug);
+});
+
+test("the page sends a removed deal to its city's guide before any 404", () => {
+  const redirect = page.indexOf("if (deal?.removed_after_public)");
+  const missing = page.indexOf('if (!deal || deal.page_visibility === "hidden") notFound();');
+  assert.ok(redirect > 0 && missing > redirect, "the redirect comes before the 404");
+  assert.match(page.slice(redirect, missing), /permanentRedirect\(`\/en\$\{await cityGuideOrIndex\(env\.DB, deal\.branch_city \? \{ name: deal\.branch_city, region: deal\.region, country: deal\.country \} : \{ name: deal\.city \}\)\}`\)/);
 });

@@ -64,7 +64,7 @@ export default function SupportFr() {
         sont envoyées à la même adresse, à l’attention de notre responsable de la protection des
         renseignements personnels. Indiquez «&nbsp;demande relative à la vie privée&nbsp;» dans
         l’objet du message, afin qu’elles soient traitées dans les délais auxquels s’engage la{" "}
-        <ChromeLink href="/privacy#rights">Politique de confidentialité</ChromeLink>.
+        <ChromeLink href="/fr/privacy#rights">Politique de confidentialité</ChromeLink>.
       </p>
 
       <h2 id="coverage">2. Où Radar est offert</h2>
@@ -207,7 +207,7 @@ export default function SupportFr() {
         Pour suggérer un restaurant que nous ne répertorions pas, utilisez le formulaire de
         suggestion sur la page d’accueil. Si vous exploitez un restaurant et souhaitez nous envoyer
         ses offres ou corriger sa fiche, consultez{" "}
-        <ChromeLink href="/for-restaurants">Radar pour les restaurants</ChromeLink>.
+        <ChromeLink href="/fr/for-restaurants">Radar pour les restaurants</ChromeLink>.
       </p>
 
       <h2 id="data">8. Vos données et la suppression de votre compte</h2>
@@ -226,7 +226,7 @@ export default function SupportFr() {
         vos offres enregistrées, vos zones suivies, vos paramètres d’alerte, votre historique de
         consentement aux courriels et votre historique d’envois. Quelques dossiers lui survivent
         sous une forme réduite, pour les raisons et les durées énoncées dans la{" "}
-        <ChromeLink href="/privacy#retention">Politique de confidentialité</ChromeLink>&nbsp;: une adresse
+        <ChromeLink href="/fr/privacy#retention">Politique de confidentialité</ChromeLink>&nbsp;: une adresse
         qui s’est désabonnée ou dont les courriels ont été rejetés reste sur notre liste
         d’exclusion afin de ne plus jamais recevoir de courriel, les dossiers de facturation sont
         conservés aussi longtemps que l’exige la législation fiscale, et une offre que vous avez
@@ -268,7 +268,7 @@ export default function SupportFr() {
       <p>
         Si vous exploitez un restaurant que nous répertorions et que quelque chose est erroné, ou si
         vous aimeriez y figurer,{" "}
-        <ChromeLink href="/for-restaurants">Radar pour les restaurants</ChromeLink> propose un
+        <ChromeLink href="/fr/for-restaurants">Radar pour les restaurants</ChromeLink> propose un
         formulaire pour nous envoyer une offre ou une correction, et il nous parvient directement.
         Chaque envoi est vérifié par rapport à la source que vous fournissez avant que quoi que ce
         soit ne soit publié. Les restaurants ne peuvent pas encore revendiquer ni modifier leur

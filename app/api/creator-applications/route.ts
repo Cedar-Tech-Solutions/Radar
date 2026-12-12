@@ -14,7 +14,7 @@ import { apiError, cleanText, clientKey, rateLimit, readJson, requireSameOrigin,
 // makes approval a single click later.
 //
 // The requested handle is a request, not a reservation. Nothing here writes to creator_profiles,
-// so applying for "lobisme" does not take the name — staff assign the handle at approval, which
+// so applying for a handle does not take the name — staff assign the handle at approval, which
 // is the guarantee creator_profiles has always made and the reason impersonating a known creator
 // cannot be done from this form.
 

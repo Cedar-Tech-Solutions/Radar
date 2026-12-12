@@ -33,3 +33,15 @@ export function localizedPath(path: string, locale?: string | null): string {
   // The home page is "/fr", not "/fr/", and its query string follows directly.
   return path === "/" || path.startsWith("/?") || path.startsWith("/#") ? `/${locale}${path.slice(1)}` : `/${locale}${path}`;
 }
+
+/**
+ * A site-relative path split into the locale it names and the rest: "/en/deals/x" is
+ * { locale: "en", path: "/deals/x" }, "/fr?city=Laval" is { locale: "fr", path: "/?city=Laval" }.
+ * Null when the path names no locale.
+ */
+export function splitLocale(path: string): { locale: string; path: `/${string}` } | null {
+  const match = /^\/(en|fr|es)(?=$|[/?#])(.*)$/.exec(path);
+  if (!match) return null;
+  const rest = match[2];
+  return { locale: match[1], path: (rest.startsWith("/") ? rest : `/${rest}`) as `/${string}` };
+}

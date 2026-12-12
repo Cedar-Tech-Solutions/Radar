@@ -1192,10 +1192,35 @@ test("a guide address in another locale is one redirect to the English guide, an
     assert.equal(baked.status, 200);
     assert.equal(baked.headers.get("x-radar-served"), "baked");
     await baked.text();
-    const missing = await call(worker, env, `${ORIGIN}/en/cities/atlantis`, { headers: { accept: PAGE } });
+    // Whether a guide address with no baked file was ever a guide is a D1 read (cityFallback).
+    const DB = catalogueD1();
+    const read = { DB, ASSETS: env.ASSETS };
+    const missing = await call(worker, read, `${ORIGIN}/en/cities/atlantis`, { headers: { accept: PAGE } });
     assert.equal(missing.status, 404);
     assert.equal(missing.headers.get("x-radar-served"), "baked");
     assert.equal(await missing.text(), NOT_FOUND_EN);
+    // The catalogue the migrations seed: Charleston SC is a guide, Anchorage AK a city Radar has a
+    // branch in with too little to be one. A known topic with no page in a guide goes to the guide
+    // (Search Console's /en/cities/charleston-sc/oysters); a city that is not a guide, and a known
+    // topic under it, go to the index; an unknown topic, and a city Radar never had, stay 404.
+    for (const [path, location] of [["/en/cities/charleston-sc/oysters", "/en/cities/charleston-sc"], ["/en/cities/anchorage-ak", "/en/cities"], ["/en/cities/anchorage-ak/wings", "/en/cities"]]) {
+      const moved = await call(worker, read, `${ORIGIN}${path}`, { headers: { accept: PAGE } });
+      assert.equal(moved.status, 308, path);
+      assert.equal(moved.headers.get("location"), location, path);
+      assert.equal(moved.headers.get("cache-control"), "public, max-age=3600");
+    }
+    for (const path of ["/en/cities/charleston-sc/not-a-topic", "/en/cities/anchorage-ak/not-a-topic", "/en/cities/atlantis/wings"]) {
+      const gone = await call(worker, read, `${ORIGIN}${path}`, { headers: { accept: PAGE } });
+      assert.equal(gone.status, 404, path);
+      assert.equal(gone.headers.get("x-radar-served"), "baked", path);
+      await gone.text();
+    }
+    // A failed read is the 404 it always was, never an error page or a guess.
+    DB.control.broken = true;
+    const failed = await call(worker, read, `${ORIGIN}/en/cities/charleston-sc/oysters`, { headers: { accept: PAGE } });
+    assert.equal(failed.status, 404);
+    assert.equal(failed.headers.get("x-radar-served"), "baked");
+    await failed.text();
   } finally {
     delete globalThis.caches;
   }

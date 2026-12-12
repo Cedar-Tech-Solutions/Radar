@@ -3,9 +3,11 @@
 // drizzle/*.sql (tests/route-harness.mjs).
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { freshDatabase, harness } from "./route-harness.mjs";
+import { code } from "./source.mjs";
 
-const { cityDeals, guideCities, citySlug, cityPath, cityHomeQuery, publishedTopics, restaurantCount, topicBySlug, lastChecked, guidePlacement, MIN_RESTAURANTS, MIN_CITY_RESTAURANTS } = await import("../app/city-pages.ts");
+const { cityDeals, cityFallback, cityGuideOrIndex, knownCityBySlug, guideCities, citySlug, cityPath, cityHomeQuery, publishedTopics, restaurantCount, topicBySlug, lastChecked, guidePlacement, unguidedDeals, MIN_RESTAURANTS, MIN_CITY_RESTAURANTS } = await import("../app/city-pages.ts");
 const OTTAWA = { name: "Ottawa", region: "ON", country: "CA" };
 
 const db = freshDatabase();
@@ -137,4 +139,85 @@ test("a topic that is nearly the whole city, or a weekday in a shallow one, is n
   const slugs = publishedTopics(shallow).map(({ topic }) => topic.slug);
   assert.ok(!slugs.includes("happy-hour"), "every deal in the city is not a topic");
   assert.ok(!slugs.includes("friday"), "nor is a weekday in a city of six restaurants");
+});
+
+// Every public deal is either in a guide or on the guides index (app/[locale]/cities/OtherDeals.tsx),
+// so none is reachable from the sitemap alone.
+test("the deals no guide lists are the small cities', the national ones and those with no open branch", async () => {
+  const others = await unguidedDeals(harness.env.DB);
+  const byName = Object.fromEntries(others.map((deal) => [deal.restaurant, deal]));
+  assert.deepEqual(
+    { city: byName["Toronto Wings"]?.city, region: byName["Toronto Wings"]?.region, country: byName["Toronto Wings"]?.country, national: byName["Toronto Wings"]?.national },
+    { city: "Toronto", region: "ON", country: "CA", national: false },
+    "one Toronto restaurant is not a guide, so its deal is listed by its city",
+  );
+  assert.equal(byName["National Wings"]?.national, true, "a national promotion is listed as nationwide");
+  assert.equal(byName["National Wings"]?.city, "");
+  assert.equal(byName["Closed Wings"]?.city, "Ottawa", "no operating branch: the city the listing names");
+  assert.equal(byName["Closed Wings"]?.country, "");
+  assert.ok(!byName["Gone Wings"], "an archived deal is not public");
+  const guided = new Set((await cityDeals(harness.env.DB, OTTAWA)).map((deal) => deal.restaurant));
+  for (const deal of others) assert.ok(!guided.has(deal.restaurant), `${deal.restaurant} is already in the Ottawa guide`);
+  assert.ok(!others.some((deal) => deal.restaurant === "Chain Wings"), "a chain's other branch rows in a guide city are the guide's");
+});
+
+test("the guides index files the other deals by country and region, nationwide and unplaced apart", async () => {
+  const { groupUnguided } = await import("../app/city-groups.ts");
+  const deal = (restaurant, city, region, country, national = false) => ({ id: restaurant, slug: restaurant, restaurant, title: "Deal", national, city, region, country });
+  const { countries, nationwide } = groupUnguided([
+    deal("A", "Kingston", "ON", "CA"),
+    deal("B", "Brandon", "MB", "CA"),
+    deal("C", "Butte", "MT", "US"),
+    deal("D", "", "", "", true),
+    deal("E", "Nowhere", "", ""),
+  ]);
+  assert.deepEqual(nationwide.map((entry) => entry.restaurant), ["D"]);
+  assert.deepEqual(countries.map((country) => country.name), ["Canada", "United States", "Other places"]);
+  assert.deepEqual(countries[0].regions.map((region) => region.name), ["Manitoba", "Ontario"]);
+  assert.equal(countries[2].regions[0].name, "Elsewhere");
+});
+
+// Search Console's "Not found": a guide indexed while it was full answers 404 once its city or topic
+// drops under the minimum. The nearest page that still answers takes its place, by a permanent
+// redirect; an address that was never a guide stays a 404.
+test("a guide address that is not a page falls back to the nearest page that still answers", async () => {
+  const DB = harness.env.DB;
+  // A known topic too thin in a city that is still a guide: the city's guide.
+  assert.equal(await cityFallback(DB, "ottawa-on", "tacos"), "/cities/ottawa-on");
+  assert.equal(await cityFallback(DB, "ottawa-on", "oysters"), "/cities/ottawa-on");
+  // The guide itself is a page, never a redirect to itself; an unknown topic stays a 404.
+  assert.equal(await cityFallback(DB, "ottawa-on"), null);
+  assert.equal(await cityFallback(DB, "ottawa-on", "not-a-topic"), null);
+  // A city Radar has a branch in that is not a guide (one Toronto restaurant), and a known topic under it: the index.
+  assert.deepEqual(await knownCityBySlug(DB, "toronto-on"), { name: "Toronto", region: "ON", country: "CA", slug: "toronto-on" });
+  assert.equal(await cityFallback(DB, "toronto-on"), "/cities");
+  assert.equal(await cityFallback(DB, "toronto-on", "wings"), "/cities");
+  assert.equal(await cityFallback(DB, "toronto-on", "not-a-topic"), null);
+  // A city Radar never had: a 404, with or without a topic.
+  assert.equal(await knownCityBySlug(DB, "atlantis-zz"), undefined);
+  assert.equal(await cityFallback(DB, "atlantis-zz"), null);
+  assert.equal(await cityFallback(DB, "atlantis-zz", "wings"), null);
+});
+
+test("a removed deal goes to its city's guide, or the index when its city has none", async () => {
+  const DB = harness.env.DB;
+  assert.equal(await cityGuideOrIndex(DB, { name: "Ottawa", region: "ON", country: "CA" }), "/cities/ottawa-on");
+  assert.equal(await cityGuideOrIndex(DB, { name: "Ottawa", region: "ON", country: "US" }), "/cities", "another country's Ottawa is not this guide");
+  assert.equal(await cityGuideOrIndex(DB, { name: "Toronto", region: "ON", country: "CA" }), "/cities");
+  assert.equal(await cityGuideOrIndex(DB, { name: "" }), "/cities");
+  assert.equal(await cityGuideOrIndex(DB, null), "/cities");
+});
+
+test("the guide pages, and the Worker before them, ask for the fallback before answering 404", () => {
+  const read = (path) => code(readFileSync(new URL(path, import.meta.url), "utf8"));
+  const hub = read("../app/[locale]/cities/[city]/page.tsx");
+  assert.match(hub, /if \(!found\?\.deals\.length\) \{\s*const fallback = await cityFallback\(env\.DB, slug\);\s*if \(fallback\) permanentRedirect\(`\/en\$\{fallback\}`\);\s*notFound\(\);/);
+  const topic = read("../app/[locale]/cities/[city]/[topic]/page.tsx");
+  assert.match(topic, /if \(!found\) \{\s*const fallback = await cityFallback\(env\.DB, citySlug, slug\);\s*if \(fallback\) permanentRedirect\(`\/en\$\{fallback\}`\);\s*notFound\(\);/);
+  // In production a guide with no baked file never reaches the page: the Worker answers it (missingPage).
+  const worker = read("../worker/index.ts");
+  const missing = worker.slice(worker.indexOf("async function missingPage"));
+  // Only once the deploy's not-found page exists: without it no guide was baked, and the render decides.
+  assert.match(missing, /const notFound = await bakedNotFound\(request, env, url, locale\);\s*if \(!notFound\) return null;[\s\S]{0,800}fallback = await cityFallback\(env\.DB, city, topic\);/);
+  assert.match(missing, /fallback = await cityFallback\(env\.DB, city, topic\);[\s\S]{0,200}if \(fallback\) \{[\s\S]{0,80}return new Response\(null, \{ status: 308, headers: \{ Location: `\/en\$\{fallback\}`/);
 });

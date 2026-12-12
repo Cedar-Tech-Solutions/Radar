@@ -4,7 +4,7 @@ import { env } from "cloudflare:workers";
 import { notFound, permanentRedirect } from "next/navigation";
 import { setRequestLocale } from "next-intl/server";
 import { englishOnlyAlternates } from "../../../alternates";
-import { GUIDES_PATH, cityDeals, cityHomeQuery, cityPath, guideCities, lastChecked, publishedTopics, restaurantCount } from "../../../city-pages";
+import { GUIDES_PATH, cityDeals, cityFallback, cityHomeQuery, cityPath, guideCities, lastChecked, publishedTopics, restaurantCount } from "../../../city-pages";
 import { relatedGuides } from "../../../city-groups";
 import ChromeLink from "../../../ChromeLink";
 import PublicPage from "../../../PublicPage";
@@ -43,7 +43,12 @@ export default async function CityGuidePage({ params }: { params: Promise<{ loca
   if (locale !== "en") permanentRedirect(`/en${GUIDES_PATH}/${encodeURIComponent(slug)}`);
   setRequestLocale(locale);
   const found = await load(slug);
-  if (!found?.deals.length) notFound();
+  if (!found?.deals.length) {
+    // A city that was a guide and has dropped under the minimum: its index, not a dead end.
+    const fallback = await cityFallback(env.DB, slug);
+    if (fallback) permanentRedirect(`/en${fallback}`);
+    notFound();
+  }
   const { city, cities, deals } = found;
   const topics = publishedTopics(deals);
   const origin = (await getSiteOrigin()).origin;
@@ -65,7 +70,7 @@ export default async function CityGuidePage({ params }: { params: Promise<{ loca
           Every listing on Radar is read off the restaurant&rsquo;s own page and carries the date it was checked,
           or the date it was listed when nobody has checked it yet. Prices and hours change without notice, so
           confirm with the restaurant before you go. Want to see only what is running right now?{" "}
-          <ChromeLink href={cityHomeQuery(city)}>Open {city.name} on the map</ChromeLink>.
+          <ChromeLink href={`/en${cityHomeQuery(city).slice(1)}`}>Open {city.name} on the map</ChromeLink>.
         </p>
 
         {!!topics.length && <>
@@ -80,7 +85,7 @@ export default async function CityGuidePage({ params }: { params: Promise<{ loca
           <h2>Nearby city guides</h2>
           <CityLinks cities={related} />
           <p>
-            <ChromeLink href="/cities">All {cities.length} city guides</ChromeLink>, by province and state.
+            <ChromeLink href="/en/cities">All {cities.length} city guides</ChromeLink>, by province and state.
           </p>
         </>}
       </article>

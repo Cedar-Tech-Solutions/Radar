@@ -254,3 +254,13 @@ test("the dashboard's own redirects keep the locale they were asked in", () => {
   assert.equal(localizedPath("/dashboard", "/evil.example"), "/dashboard");
   assert.equal(localizedPath("/sign-in", "xx"), "/sign-in");
 });
+
+test("a localized path splits back into its locale and the path next-intl's Link takes", async () => {
+  const { splitLocale } = await import("../app/locale-path.ts");
+  assert.deepEqual(splitLocale("/en/deals/x"), { locale: "en", path: "/deals/x" });
+  assert.deepEqual(splitLocale("/fr?city=Laval"), { locale: "fr", path: "/?city=Laval" });
+  assert.deepEqual(splitLocale("/es"), { locale: "es", path: "/" });
+  assert.deepEqual(splitLocale("/en/privacy#rights"), { locale: "en", path: "/privacy#rights" });
+  assert.deepEqual(splitLocale("/en#results"), { locale: "en", path: "/#results" });
+  for (const bare of ["/deals/x", "/english", "/frog", "/", "#top"]) assert.equal(splitLocale(bare), null, bare);
+});

@@ -22,6 +22,7 @@ import "./dashboard-visuals.css?public";
 import "./affiliate.css?public";
 import "./site-chrome.css?public";
 import "./staff-workspace.css?public";
+import "./clean-ui.css?public";
 import { RootShell } from "./RootShell";
 
 /** The public root (app/[locale]/layout.tsx): RootShell's document with the public stylesheet. */

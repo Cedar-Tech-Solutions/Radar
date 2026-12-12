@@ -285,6 +285,62 @@ export async function guideCityBySlug(db: D1Database, slug: string): Promise<Gui
   return (await guideCities(db)).find((city) => city.slug === slug);
 }
 
+/** A city Radar has, or had, a branch in, whether or not it is a guide now. */
+export interface KnownCity extends CityKey {
+  slug: string;
+}
+
+/**
+ * The city a guide slug names among every city Radar has a branch in, of any status: the cities
+ * that are guides, and the ones that were (or never had enough to be). Undefined for a slug no
+ * branch was ever placed under. One short row per city, slugged here the way guideCities slugs
+ * them, so the two cannot disagree about what a slug names. Read only on the not-found path.
+ */
+export async function knownCityBySlug(db: D1Database, slug: string): Promise<KnownCity | undefined> {
+  const { results } = await db.prepare(
+    `SELECT DISTINCT city AS name, COALESCE(region, '') AS region, country FROM restaurant_locations
+      WHERE TRIM(COALESCE(city, '')) <> '' AND country IS NOT NULL`,
+  ).all<CityKey>();
+  for (const row of results || []) {
+    if (citySlug(row.name, row.region) === slug) return { ...row, slug };
+  }
+  return undefined;
+}
+
+/**
+ * Where a guide address that is not a page should send its reader, or null when it should stay a
+ * 404. A guide is not permanent: a city drops under MIN_CITY_RESTAURANTS, a topic under
+ * MIN_RESTAURANTS, and the pages search engines indexed while they were full turn into 404s
+ * (Search Console's "Not found"). The nearest page that still answers the question is the better
+ * answer, and a permanent redirect tells the index to move on.
+ *
+ *   - a known topic in a city that is still a guide          -> that city's guide
+ *   - a city that was never a guide or no longer is one,
+ *     or a known topic under it                              -> the guides index
+ *   - an unknown topic, or a city Radar never had a branch in -> null: a 404, so junk addresses do
+ *     not become redirects to real pages
+ *
+ * Called only once a page has decided it is a 404, so the two reads cost nothing on a page that
+ * renders. Paths are without the locale (the guides are English only).
+ */
+export async function cityFallback(db: D1Database, city: string, topic?: string): Promise<`/${string}` | null> {
+  if (topic !== undefined && !topicBySlug(topic)) return null;
+  const guide = await guideCityBySlug(db, city);
+  if (guide) return topic === undefined ? null : cityPath(guide);
+  return (await knownCityBySlug(db, city)) ? GUIDES_PATH : null;
+}
+
+/**
+ * The guide a deal's city has, or the guides index when it has none (too few restaurants, or a
+ * deal with no city on record): where a public deal's address goes once the deal is gone for good.
+ */
+export async function cityGuideOrIndex(db: D1Database, city: { name?: string | null; region?: string | null; country?: string | null } | null | undefined): Promise<`/${string}`> {
+  const name = String(city?.name || "").trim();
+  if (!name) return GUIDES_PATH;
+  const guide = await guideCityBySlug(db, citySlug(name, city?.region));
+  return guide && (!city?.country || guide.country === city.country) ? cityPath(guide) : GUIDES_PATH;
+}
+
 /** "Oct 1, 2026" from a D1 timestamp, or null when there is none. */
 export function shortDate(value: string | null | undefined): string | null {
   if (!value) return null;
@@ -304,4 +360,72 @@ export function lastChanged(deals: readonly CityDeal[]): string | undefined {
   const dates = deals.map((deal) => deal.updatedAt).filter((value): value is string => Boolean(value)).sort();
   const newest = dates[dates.length - 1];
   return newest ? new Date(`${newest.replace(" ", "T")}Z`).toISOString() : undefined;
+}
+
+/** A public deal no city guide lists, as the guides index links to it (OtherDeals in app/[locale]/cities). */
+export interface UnguidedDeal {
+  id: string;
+  slug: string | null;
+  restaurant: string;
+  title: string;
+  /** A chain's promotion that runs everywhere it has restaurants (location_scope 'national'). */
+  national: boolean;
+  /** "Kingston"; for a deal with no operating branch on record, the city its listing names; "" for a national one. */
+  city: string;
+  region: string;
+  country: string;
+}
+
+/**
+ * Every public deal that no city guide lists: the deals in cities with too few restaurants to be a
+ * guide, the national chain promotions, and any deal with no operating branch on record.
+ *
+ * Why. The sitemap names every public deal, but a sitemap entry is a hint; what gets a page crawled
+ * and kept is a link from a page that is itself crawled. The guides link only to the deals in their
+ * own city, the home page's results are drawn in the browser from /api/deals (which robots.txt
+ * closes), and a similar-deals link is chance. So these pages were reachable from the sitemap alone,
+ * the pages Search Console reports as "Discovered - currently not indexed". The guides index (baked
+ * at deploy) lists them, so every public deal is one link from a page the footer links to.
+ *
+ * A deal is placed by the same rule as guideCities: its own branch and the branches it lists, never
+ * a national promotion, an operating branch in a named city, restaurants counted by name. A deal
+ * any guide lists is left out, by id. One row per deal, placed at the first of its places by
+ * country, region and city; grouped in SQL, so the Worker parses one short row per deal.
+ */
+export async function unguidedDeals(db: D1Database): Promise<UnguidedDeal[]> {
+  const operating = `l.status = 'operating' AND TRIM(COALESCE(l.city, '')) <> '' AND l.country IS NOT NULL`;
+  const local = `${publicDealPredicate} AND COALESCE(d.location_scope, '') <> 'national'`;
+  const { results } = await db.prepare(
+    `WITH placed AS (
+       SELECT d.id, LOWER(d.restaurant) AS restaurant, l.city, COALESCE(l.region, '') AS region, l.country
+         FROM deals d JOIN restaurant_locations l ON l.id = d.location_id
+        WHERE ${local} AND ${operating}
+       UNION
+       SELECT d.id, LOWER(d.restaurant), l.city, COALESCE(l.region, ''), l.country
+         FROM deals d JOIN deal_locations dl ON dl.deal_id = d.id JOIN restaurant_locations l ON l.id = dl.location_id
+        WHERE ${local} AND ${operating}
+     ),
+     guides AS (
+       SELECT city, region, country FROM placed GROUP BY city, region, country HAVING COUNT(DISTINCT restaurant) >= ?
+     ),
+     guided AS (
+       SELECT DISTINCT p.id FROM placed p JOIN guides g ON g.city = p.city AND g.region = p.region AND g.country = p.country
+     ),
+     first_place AS (
+       SELECT id, MIN(country || char(31) || region || char(31) || city) AS place FROM placed GROUP BY id
+     )
+     SELECT d.id, d.slug, d.restaurant, d.title, COALESCE(f.place, '') AS place, d.city AS deal_city,
+            CASE WHEN COALESCE(d.location_scope, '') = 'national' THEN 1 ELSE 0 END AS national
+       FROM deals d LEFT JOIN first_place f ON f.id = d.id
+      WHERE ${publicDealPredicate} AND d.id NOT IN (SELECT id FROM guided)
+      ORDER BY d.restaurant, d.title, d.id`,
+  ).bind(MIN_CITY_RESTAURANTS).all<{ id: string; slug: string | null; restaurant: string; title: string; place: string; deal_city: string | null; national: number }>();
+  return (results || []).map(({ place, deal_city, national, ...deal }) => {
+    if (place) {
+      const [country = "", region = "", city = ""] = place.split("\u001f");
+      return { ...deal, national: false, city, region, country };
+    }
+    // No operating branch on record: the city the listing itself names, with no region to file it under.
+    return { ...deal, national: Boolean(national), city: national ? "" : String(deal_city || "").trim(), region: "", country: "" };
+  });
 }

@@ -148,7 +148,7 @@ export default function PrivacyFr() {
         traitement&nbsp;») et peut être jointe à{" "}
         <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a>. Votre
         utilisation de Radar est également régie par nos{" "}
-        <ChromeLink href="/terms">Conditions d’utilisation</ChromeLink>.
+        <ChromeLink href="/fr/terms">Conditions d’utilisation</ChromeLink>.
       </p>
       <p>
         <strong>Responsable de la protection des renseignements personnels.</strong> La personne

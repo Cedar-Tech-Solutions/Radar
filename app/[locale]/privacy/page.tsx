@@ -148,7 +148,7 @@ export default async function Privacy({ params }: { params: Promise<{ locale: st
           push notifications. Cedar Tech Solutions is responsible for the personal information
           described here (its &ldquo;controller&rdquo;) and can be reached at{" "}
           <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a>. Your use of Radar is also
-          governed by our <ChromeLink href="/terms">Terms of Service</ChromeLink>.
+          governed by our <ChromeLink href={`/${locale}/terms`}>Terms of Service</ChromeLink>.
         </p>
         <p>
           <strong>Privacy Officer.</strong> The person in charge of the protection of personal

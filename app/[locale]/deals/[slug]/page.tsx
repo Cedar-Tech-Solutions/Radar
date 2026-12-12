@@ -30,7 +30,7 @@ import { categoryLabel, cuisineLabel } from "../../../i18n/staticEnums";
 import { expiringSoonLabel, expiryTimeZone, lastDayIso, lastDayLongLabel, priceTierSymbol, priceTierLabel, estimatePriceTier, hasExpired, verificationStatusLabel, dateFormatLocale, parseSqlTimestamp, branchConfirmations } from "../../../verification";
 import { dateFormatter } from "../../../formatters";
 import { ownerConfirmationCurrent } from "../../../owner-confirmation";
-import { dealPageVisibility, publicDealPredicate } from "../../../deal-lifecycle";
+import { dealPageVisibility, dealRemovedAfterPublic, publicDealPredicate } from "../../../deal-lifecycle";
 import { underReviewSql } from "../../../accuracy-reports";
 import { dealPageTitle, effectiveVerificationStatus, offerPrice, sentences, splitUsFootprint } from "../../../deal-meta";
 import { translatedAlternates } from "../../../alternates";
@@ -39,7 +39,7 @@ import { CURRENCY, appOnly, displayPromoCode, marketOf, parseRedemption, type Re
 import { regionName } from "../../../region-names";
 import { referencesAlcohol } from "../../../alcohol";
 import { drinkJurisdiction } from "../../../drink-rules";
-import { MIN_CITY_RESTAURANTS, cityDeals, cityPath, citySlug, guidePlacement, restaurantCount, type CityKey } from "../../../city-pages";
+import { MIN_CITY_RESTAURANTS, cityDeals, cityGuideOrIndex, cityPath, citySlug, guidePlacement, restaurantCount, type CityKey } from "../../../city-pages";
 
 // The catalog key for each way of redeeming an offer (messages: redemption.*).
 const METHOD_KEY: Record<RedemptionMethod, "methodInStore" | "methodApp" | "methodOnline" | "methodCode"> = {
@@ -138,6 +138,8 @@ interface DealDetailRow {
   page_visibility: string;
   /** 1 when the address asked for is a deal_aliases entry for this row, not its own slug or id. */
   via_alias: number;
+  /** 1 when the deal was public and has since been deleted (dealRemovedAfterPublic). */
+  removed_after_public: number;
   /** 1 when the restaurant has another operating branch, so its title names no city (titleCity). */
   other_branches: number;
 }
@@ -242,7 +244,7 @@ interface SimilarDealRow {
 // `via_alias` tells the page it arrived by an alias, and the page redirects to the kept deal's own
 // address. An alias is recorded by the retired deal's id, and the address may carry its slug.
 const getDeal = cache(async (slug:string) => {
-  return env.DB.prepare(`SELECT d.*,${dealPageVisibility} page_visibility,CASE WHEN d.slug=? OR d.id=? THEN 0 ELSE 1 END via_alias,r.name canonical_restaurant,r.website restaurant_website,r.is_chain,r.hidden_gem,r.photo_url restaurant_photo_url,r.logo_url restaurant_logo_url,r.gallery restaurant_gallery,r.country restaurant_country,r.footprint restaurant_footprint,r.locator_url restaurant_locator_url,l.id branch_id,l.address branch_address,l.city branch_city,l.region,l.country,l.phone,l.official_url,l.timezone,l.latitude,l.longitude,l.geo_precision branch_geo_precision,
+  return env.DB.prepare(`SELECT d.*,${dealPageVisibility} page_visibility,CASE WHEN d.slug=? OR d.id=? THEN 0 ELSE 1 END via_alias,${dealRemovedAfterPublic} removed_after_public,r.name canonical_restaurant,r.website restaurant_website,r.is_chain,r.hidden_gem,r.photo_url restaurant_photo_url,r.logo_url restaurant_logo_url,r.gallery restaurant_gallery,r.country restaurant_country,r.footprint restaurant_footprint,r.locator_url restaurant_locator_url,l.id branch_id,l.address branch_address,l.city branch_city,l.region,l.country,l.phone,l.official_url,l.timezone,l.latitude,l.longitude,l.geo_precision branch_geo_precision,
     (SELECT group_concat(t.locale) FROM deal_translations t WHERE t.deal_id=d.id AND t.title IS NOT NULL) translated_locales,
     ${underReviewSql("d")} under_review,
     EXISTS(SELECT 1 FROM restaurant_locations x WHERE x.restaurant_id=d.restaurant_id AND x.id<>l.id AND x.status='operating') other_branches
@@ -506,6 +508,12 @@ export default async function DealPage({params,searchParams}:{params:Promise<{sl
   setRequestLocale(locale);
   const t = await getTranslations("dealDetail");
   const deal = await getDeal(slug);
+  // A deal that was public and has since been deleted: its address was indexed and shared, so it
+  // goes to its city's guide (or the guides index) instead of a 404. A draft or scheduled deal that
+  // was deleted never had a page, and falls through to the 404 below with every other hidden one.
+  if (deal?.removed_after_public) {
+    permanentRedirect(`/en${await cityGuideOrIndex(env.DB, deal.branch_city ? { name: deal.branch_city, region: deal.region, country: deal.country } : { name: deal.city })}`);
+  }
   // Drafts, deals scheduled for later and deleted ones answer exactly as a slug that never existed
   // does. They used to render in full - price, hours, address, "Last verified" - under a banner
   // claiming the offer had been available once, and nothing kept them out of search results.
@@ -1008,6 +1016,6 @@ export default async function DealPage({params,searchParams}:{params:Promise<{sl
         so the heading no longer has to be worked out from what came back. The city is the
         page's own for every item, so the meta line gives the schedule instead: when you could
         go is the next thing to decide between two wing nights. */}
-    {!!similar.results.length && <section><h2>{t("similarOffers")}</h2><div className="similar-deals">{similar.results.map((item) => <ChromeLink key={item.id} href={`/deals/${encodeURIComponent(item.slug || item.id)}`}><span aria-hidden="true">{item.emoji || "🍽️"}</span><b>{item.restaurant}</b><small>{item.title} · {item.price}</small><small className="similar-meta">{cuisineLabel(item.cuisine,locale)} · {item.schedule}</small></ChromeLink>)}</div></section>}
+    {!!similar.results.length && <section><h2>{t("similarOffers")}</h2><div className="similar-deals">{similar.results.map((item) => <ChromeLink key={item.id} href={`/${locale}/deals/${encodeURIComponent(item.slug || item.id)}`}><span aria-hidden="true">{item.emoji || "🍽️"}</span><b>{item.restaurant}</b><small>{item.title} · {item.price}</small><small className="similar-meta">{cuisineLabel(item.cuisine,locale)} · {item.schedule}</small></ChromeLink>)}</div></section>}
   </article></PublicPage></ClientMessages>;
 }

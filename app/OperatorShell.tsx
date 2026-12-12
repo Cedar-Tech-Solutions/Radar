@@ -17,6 +17,7 @@ import "./dashboard-visuals.css";
 import "./affiliate.css";
 import "./site-chrome.css";
 import "./staff-workspace.css";
+import "./clean-ui.css";
 import { RootShell } from "./RootShell";
 
 /** The operator root (app/(operator)/layout.tsx): RootShell's document with every stylesheet. */

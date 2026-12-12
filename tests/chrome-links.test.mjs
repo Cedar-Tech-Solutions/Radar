@@ -263,10 +263,21 @@ function plainLinkProblems(source) {
 // reader - is written out with the locale, because nothing adds one to it: the encoded literal, or
 // encodeURIComponent of a `/${locale}...` template, or the chrome's afterSignIn (checked below).
 const CHROME_PATH = /^(?:\/(?!\$\{locale\}|(?:en|fr|es)(?:$|[/?#]))|#)/;
+// A server component is the exception, and writes the locale in. What it hands ChromeLink (a client
+// component) is written into the page's flight payload, a script in the HTML, and Google crawls
+// URL-shaped strings in scripts: every bare "/deals/x", "/cities/x/wings" and "/?city=X" a guide, the
+// home page or a legal page passed was crawled as its own address, a redirect into a locale (930 of
+// Search Console's 950 "Page with redirect" URLs on 2026-12-10). ChromeLink splits a localized
+// href back apart for next-intl's <Link>.
+const SERVER_PATH = /^(?:\/(?:\$\{locale\}|en|fr|es)(?=$|[/?#])|#)/;
+// Modules with no "use client" of their own that only client components render, so their props are
+// never serialized: the 404 card (app/[locale]/NotFoundPage.tsx) and the dashboard's Pro badges.
+const RENDERED_BY_CLIENT = new Set(["NotFoundContent.tsx", "ProBadge.tsx"]);
+const isServerComponent = (source, path = "") => !RENDERED_BY_CLIENT.has(path) && !/^\s*(?:\/\/[^\n]*\n\s*)*["']use client["']/.test(source);
 const RETURN_ADDRESS = /redirect_url=(?:%2F\$\{locale\}|\$\{afterSignIn\}|\$\{encodeURIComponent\(`\/\$\{locale\})/;
 
 /** Each ChromeLink in `source` (and each href in link data it maps over) with an address it cannot take. */
-function chromeLinkProblems(source, { data = false } = {}) {
+function chromeLinkProblems(source, { data = false, server = false } = {}) {
   const hrefs = elements(source, ["ChromeLink", "LinkTo"]).map((element) => element.attributes.get("href"));
   if (data) for (const match of source.matchAll(/\bhref:\s*("[^"]*"|`[^`]*`)/g)) hrefs.push(match[1]);
   const found = [];
@@ -277,9 +288,12 @@ function chromeLinkProblems(source, { data = false } = {}) {
     const urls = literals(href).filter((url) => /^[/#]/.test(url));
     // The helpers that build one, each written out with a locale-less path beside it (cityPath and
     // cityHomeQuery's are held to it in tests/city-pages.test.mjs).
-    if (!urls.length && !/^(?:brandHref|exploreHref) \?\? "\/"$|^link\.href$|^home$|^dealPath\(\w+\)$|^accountHref\("\w+"\)$|^cityPath\(\w+(?:, \w+(?:\.\w+)?)?\)$|^cityHomeQuery\(\w+\)$/.test(href)) found.push(`href={${href}}: goes somewhere this test cannot read`);
+    if (server && !urls.length) found.push(`href={${href}}: a server component's ChromeLink address this test cannot read`);
+    if (!server && !urls.length && !/^(?:brandHref|exploreHref) \?\? "\/"$|^link\.href$|^home$|^dealPath\(\w+\)$|^accountHref\("\w+"\)$|^cityPath\(\w+(?:, \w+(?:\.\w+)?)?\)$|^cityHomeQuery\(\w+\)$/.test(href)) found.push(`href={${href}}: goes somewhere this test cannot read`);
     for (const url of urls) {
-      if (!CHROME_PATH.test(url)) found.push(`href=${href}: ${url} is not a path without its locale, or a place on this page`);
+      if (server ? !SERVER_PATH.test(url) : !CHROME_PATH.test(url)) {
+        found.push(`href=${href}: ${url} is not ${server ? "a path with its locale (a server component)" : "a path without its locale"}, or a place on this page`);
+      }
       if (/redirect_url=/.test(href) && !RETURN_ADDRESS.test(href)) found.push(`href=${href}: the address it returns to has no locale`);
     }
   }
@@ -291,13 +305,17 @@ test("the chrome's ChromeLinks are paths without their locale, and its plain lin
   for (const path of CHROME) {
     const source = read(path);
     found.push(...plainLinkProblems(source.replace(/function PlainLink[\s\S]*?\n\}/, "")).map((problem) => `${path} ${problem}`));
-    found.push(...chromeLinkProblems(source, { data: path === "SiteFooter.tsx" }).map((problem) => `${path} ${problem}`));
+    found.push(...chromeLinkProblems(source, { data: path === "SiteFooter.tsx", server: isServerComponent(source, path) }).map((problem) => `${path} ${problem}`));
   }
   // And everywhere else a ChromeLink is written.
   for (const path of PUBLIC.filter((path) => !CHROME.includes(path)).concat(files(new URL("[locale]/dashboard/", APP)).map((url) => decodeURIComponent(url.pathname.slice(APP.pathname.length))))) {
-    found.push(...chromeLinkProblems(read(path)).map((problem) => `${path} ${problem}`));
+    const source = read(path);
+    found.push(...chromeLinkProblems(source, { server: isServerComponent(source, path) }).map((problem) => `${path} ${problem}`));
   }
   assert.deepEqual(found, []);
+  // The server components were read as such, and the client ones as client.
+  assert.ok(isServerComponent(read("[locale]/cities/CityGuide.tsx")) && isServerComponent(read("HomeRecentChecks.tsx")));
+  assert.ok(!isServerComponent(read("SiteHeader.tsx")) && !isServerComponent(read("HomeClient.tsx")));
   // And the scan found what it is for: the header's and the footer's links, the notice's link to the
   // storage section, the legal pages' links to each other.
   const count = (path) => elements(read(path), ["ChromeLink"]).length;
@@ -305,7 +323,7 @@ test("the chrome's ChromeLinks are paths without their locale, and its plain lin
   assert.ok((read("SiteFooter.tsx").match(/\bhref: ["`]\//g) ?? []).length >= 12, "the footer's columns");
   assert.equal(count("CookieNotice.tsx"), 1);
   for (const page of ["terms", "privacy", "support", "age-suitability"]) {
-    assert.match(read(`[locale]/${page}/page.tsx`), /<ChromeLink href="\/(?:terms|privacy)/, `${page} links to the other legal pages`);
+    assert.match(read(`[locale]/${page}/page.tsx`), /<ChromeLink href=\{`\/\$\{locale\}\/(?:terms|privacy)/, `${page} links to the other legal pages`);
   }
 });
 
@@ -554,5 +572,14 @@ test("a navigation from code goes the same way as the links", () => {
   } finally {
     globalThis.window = window;
     delete globalThis.__routerPush;
+  }
+});
+
+test("a server component's ChromeLinks carry their locale", () => {
+  for (const fine of ["<ChromeLink href={`/${locale}/terms`}>", '<ChromeLink href="/fr/terms">', '<ChromeLink href="/en">', '<ChromeLink href="/en?suggest=1">', "<ChromeLink href={`/en${cityPath(city)}`}>", '<ChromeLink href="#results">']) {
+    assert.deepEqual(chromeLinkProblems(fine, { server: true }), [], fine);
+  }
+  for (const shape of ['<ChromeLink href="/terms">', "<ChromeLink href={`/deals/${slug}`}>", "<ChromeLink href={cityPath(city)}>", '<ChromeLink href="/english">', "<ChromeLink href={`/${locale}terms`}>"]) {
+    assert.equal(chromeLinkProblems(shape, { server: true }).length, 1, shape);
   }
 });

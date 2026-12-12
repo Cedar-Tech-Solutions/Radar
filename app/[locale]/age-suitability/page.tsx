@@ -48,7 +48,8 @@ export default async function AgeSuitability({ params }: { params: Promise<{ loc
   // client-side navigation, since that reader's pages are rendered either way and a flight is the
   // cheaper render. Never a prefetching <Link>: each of those was prefetched as it scrolled into
   // view, a render of the page it named.
-  setRequestLocale((await params).locale);
+  const { locale } = await params;
+  setRequestLocale(locale);
   return (
     <PublicPage className="legal">
       <article lang="en">
@@ -213,8 +214,8 @@ export default async function AgeSuitability({ params }: { params: Promise<{ loc
         <p>
           Questions about this page, or about anything described on it:{" "}
           <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a>. See also our{" "}
-          <ChromeLink href="/terms">Terms of Service</ChromeLink> and{" "}
-          <ChromeLink href="/privacy">Privacy Policy</ChromeLink>.
+          <ChromeLink href={`/${locale}/terms`}>Terms of Service</ChromeLink> and{" "}
+          <ChromeLink href={`/${locale}/privacy`}>Privacy Policy</ChromeLink>.
         </p>
       </article>
     </PublicPage>

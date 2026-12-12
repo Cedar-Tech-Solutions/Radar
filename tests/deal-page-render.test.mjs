@@ -84,6 +84,7 @@ function database() {
   live("corner-draft", "corner-pub", "Test Restaurant QA", "corner", "Unpublished QA appetizer night", "Daily", "Ottawa", "12 Elgin St", "Add pricing", "https://example.test", "needs_review", IMPORTED, { status: "draft", active: 0 });
   live("corner-scheduled", "corner-pub", "The Corner Pub", "corner", "Next month's secret special", "Fri", "Ottawa", "12 Elgin St", "$9", "https://example.test", "verified", sqlStamp(CHECKED), { publishAt: sqlStamp(new Date(Date.now() + 20 * 86_400_000)) });
   live("corner-deleted", "corner-pub", "The Corner Pub", "corner", "Deleted secret special", "Fri", "Ottawa", "12 Elgin St", "$9", "https://example.test", "verified", sqlStamp(CHECKED), { deletedAt: sqlStamp(new Date()) });
+  live("corner-deleted-draft", "corner-pub", "Test Restaurant QA", "corner", "Deleted QA draft", "Fri", "Ottawa", "12 Elgin St", "Add pricing", "https://example.test", "needs_review", IMPORTED, { status: "draft", active: 0, deletedAt: sqlStamp(new Date()) });
   // Public once, pulled since.
   live("corner-archived", "corner-pub", "The Corner Pub", "corner", "Oyster Monday", "Mon", "Ottawa", "12 Elgin St", "$1 oysters", "https://example.test", "verified", sqlStamp(CHECKED), { status: "archived", active: 0 });
 
@@ -183,14 +184,25 @@ test("og:image and twitter:image name the deal's own share card, photo or no pho
   assert.equal(metaContent(head(plain.html), "og:image"), "https://radar.cheap/og/deals/corner-wings.png");
 });
 
-test("a draft, a deal scheduled for later and a deleted deal have no page", async () => {
-  for (const slug of ["corner-draft", "corner-scheduled", "corner-deleted"]) {
+test("a draft, a deal scheduled for later and a deleted draft have no page", async () => {
+  for (const slug of ["corner-draft", "corner-scheduled", "corner-deleted-draft"]) {
     for (const locale of ["en", "fr"]) {
       const { status, html } = await render(`/${locale}/deals/${slug}`);
       assert.equal(status, 404, `${locale}/${slug}`);
       assert.match(html, /<meta name="robots" content="noindex"\/>/);
       assert.doesNotMatch(html, /Test Restaurant QA|QA appetizer|secret special|Add pricing/, `${slug} says nothing about the deal`);
     }
+  }
+});
+
+// A deal deleted after it was public had an address search engines indexed: it goes to its city's
+// guide, permanently, and says nothing about the deal on the way.
+test("a deal deleted after it was public redirects to its city's guide", async () => {
+  for (const locale of ["en", "fr"]) {
+    const response = await worker.fetch(new Request(`https://radar.cheap/${locale}/deals/corner-deleted`, { headers: { host: "radar.cheap", accept: "text/html" } }), globalThis.__DEAL_PAGE_TEST_ENV__, { waitUntil() {}, passThroughOnException() {} });
+    assert.equal(response.status, 308, locale);
+    assert.equal(new URL(response.headers.get("location"), "https://radar.cheap").pathname, "/en/cities/ottawa-on");
+    assert.doesNotMatch(await response.text(), /Deleted secret special|\$9/);
   }
 });
 
@@ -480,9 +492,16 @@ test("the city guides render as real pages, and the old Ottawa addresses lead to
   assert.equal(topic.status, 200);
   assert.match(topic.html.replace(/<!-- -->/g, ""), /<h1>Ottawa happy hours<\/h1>/);
 
-  // Kapuskasing has one restaurant: no guide (real Windsor data now has one). Nor is a topic with too little in it a page.
-  assert.equal((await render("/en/cities/kapuskasing-on")).status, 404);
-  assert.equal((await render("/en/cities/ottawa-on/sushi")).status, 404);
+  // Kapuskasing has one restaurant: no guide (real Windsor data now has one), so its address goes to
+  // the index. A topic with too little in it is not a page either: it goes to its city's guide. An
+  // unknown topic, and a city Radar never had, stay 404 (cityFallback).
+  for (const [from, to] of [["/en/cities/kapuskasing-on", "/en/cities"], ["/en/cities/ottawa-on/sushi", "/en/cities/ottawa-on"]]) {
+    const response = await worker.fetch(new Request(`https://radar.cheap${from}`, { headers: { host: "radar.cheap", accept: "text/html" } }), globalThis.__DEAL_PAGE_TEST_ENV__, { waitUntil() {}, passThroughOnException() {} });
+    assert.equal(response.status, 308, from);
+    assert.equal(new URL(response.headers.get("location"), "https://radar.cheap").pathname, to);
+  }
+  assert.equal((await render("/en/cities/ottawa-on/not-a-topic")).status, 404);
+  assert.equal((await render("/en/cities/atlantis-zz")).status, 404);
 
   for (const [from, to] of [["/en/ottawa", "/en/cities/ottawa-on"], ["/en/ottawa/happy-hour", "/en/cities/ottawa-on/happy-hour"], ["/fr/cities/ottawa-on", "/en/cities/ottawa-on"]]) {
     const response = await worker.fetch(new Request(`https://radar.cheap${from}`, { headers: { host: "radar.cheap", accept: "text/html" } }), globalThis.__DEAL_PAGE_TEST_ENV__, { waitUntil() {}, passThroughOnException() {} });

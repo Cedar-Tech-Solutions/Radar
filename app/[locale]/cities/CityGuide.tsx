@@ -21,7 +21,7 @@ export function DealList({ city, deals }: { city: Pick<GuideCity, "name">; deals
     <ul className="city-deals">
       {deals.map((deal) => (
         <li key={deal.id}>
-          <ChromeLink href={`/deals/${encodeURIComponent(deal.slug || deal.id)}`} className="city-deal-link">
+          <ChromeLink href={`/en/deals/${encodeURIComponent(deal.slug || deal.id)}`} className="city-deal-link">
             <span className="city-deal-restaurant">{deal.restaurant}</span>
             <span className="city-deal-title">{deal.title}</span>
           </ChromeLink>
@@ -46,7 +46,7 @@ export function TopicLinks({ city, topics, current }: { city: Pick<GuideCity, "s
         <li key={topic.slug}>
           {topic.slug === current
             ? <strong aria-current="page">{topic.label} ({deals.length})</strong>
-            : <ChromeLink href={cityPath(city, topic.slug)}>{topic.label} ({deals.length})</ChromeLink>}
+            : <ChromeLink href={`/en${cityPath(city, topic.slug)}`}>{topic.label} ({deals.length})</ChromeLink>}
         </li>
       ))}
     </ul>
@@ -60,7 +60,7 @@ export function CityLinks({ cities, current }: { cities: readonly GuideCity[]; c
   return (
     <ul className="city-topics">
       {others.map((city) => (
-        <li key={city.slug}><ChromeLink href={cityPath(city)}>{cityLabel(city)} ({city.deals})</ChromeLink></li>
+        <li key={city.slug}><ChromeLink href={`/en${cityPath(city)}`}>{cityLabel(city)} ({city.deals})</ChromeLink></li>
       ))}
     </ul>
   );

@@ -21,6 +21,8 @@ import { isProbePath, probeNotFoundResponse } from "./probe-paths";
 import { storedPhoto } from "./stored-photo";
 // One function of app/search.ts and nothing else of the app: see the module for why it is shared.
 import { answerFromShared, sharedAnswerKey } from "../app/deals-answer";
+// The guides' redirect for an address that was a guide (missingPage); imports only the slug helper and the lifecycle SQL.
+import { cityFallback } from "../app/city-pages";
 // Both import-free, so neither brings anything of the app into the entry beyond its own few lines:
 // the Pro page's currency table and its priced-page marker, and the dashboard's section names.
 import { PRICED_PAGE_MARKER, currencyBucket } from "../app/pricing";
@@ -891,7 +893,30 @@ async function missingPage(request: Request, env: Env, url: URL): Promise<Respon
   const segments = url.pathname.split("/").filter(Boolean);
   const locale = segments[0];
   if (!locale || !CACHEABLE_LOCALES.has(locale)) return null;
-  if (locale === "en" && segments[1] === "cities" && segments.length >= 3) return bakedNotFound(request, env, url, locale);
+  if (locale === "en" && segments[1] === "cities" && segments.length >= 3) {
+    // No baked not-found page means a deploy that skipped the prerender, which baked no guides
+    // either: the render decides, as it always has (and the page has the same fallback below).
+    const notFound = await bakedNotFound(request, env, url, locale);
+    if (!notFound) return null;
+    // A guide that was one (its city or topic has dropped under the minimum since search engines
+    // indexed it) is a permanent redirect to the nearest page that still answers (cityFallback);
+    // anything else is the not-found page. Two D1 reads, on this path only; a failed read keeps
+    // the 404 it always was.
+    if (segments.length <= 4 && env.DB) {
+      let fallback: string | null = null;
+      try {
+        const [city, topic] = segments.slice(2).map((segment) => decodeURIComponent(segment));
+        fallback = await cityFallback(env.DB, city, topic);
+      } catch {
+        fallback = null;
+      }
+      if (fallback) {
+        await notFound.body?.cancel();
+        return new Response(null, { status: 308, headers: { Location: `/en${fallback}`, "Cache-Control": "public, max-age=3600" } });
+      }
+    }
+    return notFound;
+  }
   if (segments[1] === "deals" && segments.length === 3 && env.DB) {
     let slug: string;
     try {

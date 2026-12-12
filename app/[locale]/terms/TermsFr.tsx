@@ -68,7 +68,7 @@ export default function TermsFr() {
         téléphone au <a href={`tel:${SUPPORT_PHONE.tel}`}>{SUPPORT_PHONE.display}</a>.
         «&nbsp;Vous&nbsp;» désigne la personne qui utilise le service. Radar est publié à
         radar.cheap. Notre{" "}
-        <ChromeLink href="/privacy">Politique de confidentialité</ChromeLink> est intégrée par
+        <ChromeLink href="/fr/privacy">Politique de confidentialité</ChromeLink> est intégrée par
         renvoi aux présentes conditions.
       </p>
 
@@ -132,7 +132,7 @@ export default function TermsFr() {
         choix, historique de notifications plus long (vos 500 derniers envois, contre 20 avec le
         forfait gratuit) avec exportation CSV, et deux thèmes de couleur d’accent supplémentaires. La
         comparaison à jour se trouve sur notre{" "}
-        <ChromeLink href="/pro">page des forfaits</ChromeLink>.
+        <ChromeLink href="/fr/pro">page des forfaits</ChromeLink>.
       </p>
       <p>
         Radar Pro peut être acheté à deux endroits, le site Web et l’application iOS Radar, et
@@ -146,7 +146,7 @@ export default function TermsFr() {
         confirmiez, et votre abonnement se renouvelle automatiquement selon cette périodicité jusqu’à
         ce que vous l’annuliez. Nous ne recevons ni ne conservons jamais votre numéro de carte
         complet&nbsp;; consultez la section{" "}
-        <ChromeLink href="/privacy#payments">Paiements</ChromeLink> de notre Politique de
+        <ChromeLink href="/fr/privacy#payments">Paiements</ChromeLink> de notre Politique de
         confidentialité pour connaître les données de paiement que nous détenons.
       </p>
       <p>
@@ -319,7 +319,7 @@ export default function TermsFr() {
         et le géocodage, les paiements, l’envoi de courriels et la traduction. Ces sites et services
         ont leurs propres conditions et pratiques en matière de confidentialité&nbsp;; nous ne les
         contrôlons pas et ne sommes pas responsables de leur contenu ni de leur conduite. La section{" "}
-        <ChromeLink href="/privacy#providers">Fournisseurs de services</ChromeLink> de notre
+        <ChromeLink href="/fr/privacy#providers">Fournisseurs de services</ChromeLink> de notre
         Politique de confidentialité énumère les fournisseurs auxquels nous faisons appel.
       </p>
       <p>
@@ -393,7 +393,7 @@ export default function TermsFr() {
         tableau de bord, ou par l’intermédiaire d’Apple pour un abonnement acheté dans l’application
         iOS) et demander la suppression des données de votre compte comme il est décrit dans la
         section{" "}
-        <ChromeLink href="/privacy#rights">Vos droits et vos choix</ChromeLink>. Nous pouvons
+        <ChromeLink href="/fr/privacy#rights">Vos droits et vos choix</ChromeLink>. Nous pouvons
         suspendre ou résilier l’accès afin de protéger les utilisateurs, de nous conformer à la loi
         ou de prévenir une utilisation abusive. Les dispositions qui, de par leur nature, devraient
         survivre à la résiliation — notamment la licence relative aux contributions, la propriété

@@ -615,6 +615,16 @@ main[tabindex="-1"]:focus { outline: none; }
 .city-page .city-finder-top .city-topics a .city-finder-count { color: inherit; opacity: .75; }
 .legal.city-index article p.city-finder-status { min-height: 1.4em; margin: 8px 0 0; font-size: 14px; }
 .city-finder-top { margin-top: 10px; }
+/* The deals no guide lists (app/[locale]/cities/OtherDeals.tsx): compact, one region per <details>. */
+.other-deals { margin-top: 40px; }
+.other-deals-country h3 { font: 700 17px/1.3 var(--font-display), system-ui, sans-serif; margin: 22px 0 6px; color: var(--ink); }
+.other-deals details { border-top: 1px solid var(--line); padding: 8px 0; }
+.other-deals summary { cursor: pointer; font-weight: 600; min-height: 32px; display: list-item; }
+.other-deals-list { list-style: none; padding: 0; margin: 8px 0 4px; display: grid; gap: 6px; }
+.other-deals-list a { color: var(--ink); text-decoration: none; }
+.other-deals-list a b { font-weight: 700; }
+.other-deals-list a:hover { text-decoration: underline; }
+.other-deals-city { color: var(--muted); font-size: 14px; }
 .legal.city-index h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-top: 34px; }
 .city-finder-regions { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 18px 28px; margin-top: 12px; }
 .city-finder-region h3 { font: 700 15px/1.3 var(--font-display), system-ui, sans-serif; margin: 0 0 4px; color: var(--ink); letter-spacing: .01em; }

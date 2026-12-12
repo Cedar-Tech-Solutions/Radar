@@ -20,5 +20,15 @@ export const publicDealPredicate =
 export const dealPageVisibility =
   `CASE WHEN ${publicDealPredicate} THEN 'public' WHEN d.deleted_at IS NULL AND d.status IN ('archived','expired','paused') THEN 'retired' ELSE 'hidden' END`;
 
+/**
+ * Whether a deal was public and has since been deleted, as a SQL expression over `deals d` (1 or 0).
+ * A soft delete keeps the status the deal had, so a deleted row whose status is one a public or
+ * retired page had (live, archived, expired, paused) was once a page search engines may have
+ * indexed; its address redirects to the city guide rather than answering 404 (the deal page).
+ * A deleted draft or scheduled deal never had a page, and stays exactly as hidden as it was.
+ */
+export const dealRemovedAfterPublic =
+  "CASE WHEN d.deleted_at IS NOT NULL AND d.status IN ('live','archived','expired','paused') THEN 1 ELSE 0 END";
+
 export const expireDealsStatement =
   `UPDATE deals SET status='expired',active=0,updated_at=CURRENT_TIMESTAMP WHERE status='live' AND expires_at IS NOT NULL AND datetime(expires_at)<=datetime('now','-${EXPIRY_GRACE_PERIOD_DAYS} days')`;

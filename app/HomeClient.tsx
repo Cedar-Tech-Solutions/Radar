@@ -1745,8 +1745,10 @@ export default function HomeClient({ turnstileSiteKey, cityGuides = {}, heroStat
                     if (offers.length < 2) return (
                       <div className="time">
                         <Clock3 />
-                        {d.schedule}
-                        <b>{d.price}</b>
+                        <span className="time-body">
+                          <span className="time-when">{d.schedule}</span>
+                          {d.price && <b>{d.price}</b>}
+                        </span>
                       </div>
                     );
                     // Four is a week of nightly specials, which is the shape this exists for.
@@ -1793,7 +1795,9 @@ export default function HomeClient({ turnstileSiteKey, cityGuides = {}, heroStat
                       aria-label={t("dealCard.share", { restaurant: d.restaurant })}
                       onClick={async (e) => {
                         e.stopPropagation();
-                        const url = new URL(`/deals/${encodeURIComponent(d.slug || d.id)}`,location.origin).toString();
+                        // The page's own address, with its locale: a bare /deals/... is a redirect before it is a
+                        // page, and a shared link is one a search engine finds and crawls as it was written.
+                        const url = new URL(`/${locale}${dealPath(d)}`,location.origin).toString();
                         try {
                           if (navigator.share) await navigator.share({ title: `${d.restaurant} — ${d.title}`, url });
                           else { await navigator.clipboard.writeText(url); setNotice(t("notices.shareLinkCopied")); }

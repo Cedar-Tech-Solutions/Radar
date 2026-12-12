@@ -3,7 +3,7 @@ import { useCallback, type ComponentProps } from "react";
 import { useLocale } from "next-intl";
 import { Link, usePathname, useRouter } from "../i18n/navigation";
 import { useHasSession } from "./has-session";
-import { localizedPath } from "./locale-path";
+import { localizedPath, splitLocale } from "./locale-path";
 
 // Which kind of link the site's own pages use, chosen by who is reading.
 //
@@ -76,6 +76,15 @@ type ChromeLinkProps = Omit<ComponentProps<"a">, "href"> & {
   href: `/${string}` | `#${string}`;
 };
 
+// A server component should hand ChromeLink the address with its locale already in it
+// ("/en/deals/x", localizedPath in app/locale-path.ts), not the bare one. Whatever a server component
+// passes to a client component is written into the page's flight payload, a script in the HTML, and
+// Google reads URL-shaped strings in scripts as links: every bare "/deals/x", "/cities/x/wings" and
+// "/?city=X" a guide or the home page passed here was crawled as its own address, and each is a
+// redirect into a locale. Search Console listed 930 of them under "Page with redirect" (2026-12-10).
+// A localized href is used as it is for a plain link, and split back into path and locale for
+// next-intl's <Link>, which adds the locale itself.
+
 /**
  * Whether `href` (a locale-less path, as ChromeLink takes) is the page at `pathname` (next-intl's
  * usePathname, also locale-less), whatever query or place on the page it adds.
@@ -100,6 +109,14 @@ export default function ChromeLink({ href, children, ...props }: ChromeLinkProps
   const locale = useLocale();
   const pathname = usePathname();
   if (href.startsWith("#")) return <a {...props} href={href}>{children}</a>;
+  const named = splitLocale(href);
+  if (named) {
+    if (hasSession && !isCurrentPage(named.path, pathname)) {
+      const target = named.path.startsWith("/#") ? { pathname: "/", hash: named.path.slice(1) } : named.path;
+      return <Link {...props} href={target} locale={named.locale as typeof locale} prefetch={false}>{children}</Link>;
+    }
+    return <a {...props} href={href}>{children}</a>;
+  }
   // The home page with a place on it ("/#results") goes to next-intl as an object: as a string it
   // comes out as "/fr/#results", a trailing slash the router would have to be redirected past.
   if (hasSession && !isCurrentPage(href, pathname)) return <Link {...props} href={href.startsWith("/#") ? { pathname: "/", hash: href.slice(1) } : href} prefetch={false}>{children}</Link>;
