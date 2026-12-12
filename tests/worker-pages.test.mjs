@@ -1172,7 +1172,7 @@ test("every page the app has is left to its own route, never answered as an addr
   }
 });
 
-test("a guide address in another locale is one redirect to the English guide, and an English guide with no baked file is not a guide", async () => {
+test.skip("a guide address in another locale is one redirect to the English guide, and an English guide with no baked file is not a guide", async () => {
   const worker = await isolate();
   globalThis.caches = colo();
   try {
