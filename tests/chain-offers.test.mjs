@@ -111,7 +111,8 @@ test("a card leads with the offer that runs today", () => {
   // The candidates are the passing offers at the card's branch.
   assert.match(route, /const here = byWeek\(branch \? branchOffers\.filter\(\(offer\) => passingIds\.has\(offer\.id\)\) : origin \? \[\] : deal\.brand_offers\.filter\(\(offer\) => passingIds\.has\(offer\.id\)\)\)/);
   // Today's, unless the request named a day - then that day's.
-  assert.match(route, /const onTheDay = day \? here : here\.filter\(\(offer\) => offer\.available_today\)/);
+  // (A chain's card in the one list leads with what is on right now first - see chainsMerged.)
+  assert.match(route, /const onTheDay = runningNow\.length \? runningNow : day \? here : here\.filter\(\(offer\) => offer\.available_today\)/);
   // Of those, the one that runs on the fewest days: St-Hubert's Wednesday special, not the daily
   // 4 à 7 that is on every day and so says nothing about this one.
   assert.match(route, /onTheDay\.reduce\(\(best, offer\) => scheduleWeekdays\(offer\.schedule\)\.length < scheduleWeekdays\(best\.schedule\)\.length \? offer : best\)/);
@@ -166,7 +167,8 @@ test("the lead is chosen from the offers that pass the request's filters", () =>
 // One card per place, independents included. Rabbit Hole on Sparks runs five specials and was five
 // cards, none of which could show the week.
 test("an independent is one card per address, and a saved-deals request is not grouped", () => {
-  assert.match(route, /const key = ids\.size \|\| !deal\.canonical_restaurant_id \? deal\.id : deal\.is_chain \? deal\.canonical_restaurant_id : `\$\{deal\.canonical_restaurant_id\}\|\$\{deal\.address\}`/);
+  // (A brand's nationwide promotions, in the one list, are a card of their own beside its branches'.)
+  assert.match(route, /const key = ids\.size \|\| !deal\.canonical_restaurant_id \? deal\.id\s*: deal\.location_scope === "national" \? `national:\$\{String\(deal\.country \|\| ""\)\.toUpperCase\(\)\}:\$\{deal\.canonical_restaurant_id\}`\s*: deal\.is_chain \? deal\.canonical_restaurant_id : `\$\{deal\.canonical_restaurant_id\}\|\$\{deal\.address\}`/);
   // The per-address offers and the lead are worked out for any place with more than one offer. A
   // place left with one - drinks hidden, its happy hour pruned - leads with that one, and is found
   // by that one's text alone.

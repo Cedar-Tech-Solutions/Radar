@@ -106,30 +106,29 @@ test("a card names its currency whenever the page could hold both countries", ()
   assert.match(home, /showCurrency && marketOf\(d\.country\) && \(/);
 });
 
-test("the national chains are off until the reader turns them on, and the choice is remembered", () => {
-  // A panel of national chains above the local list read as a paid placement. It is the reader's to
-  // open, and until they do the section is neither rendered nor fetched.
-  assert.match(home, /const \[showChains, setShowChains\] = useState\(false\);/);
-  assert.match(home, /setShowChains\(storedShowChains\(\)\);/);
+test("chain restaurants are in the one list, on by default, and only an account turns them off", () => {
+  // Since December 2026 there is no section of their own: the homepage asks for the one list with
+  // chains in it, and whether they are hidden is the account's (users.hide_chains), read by the
+  // server. Signed out, the switch explains that instead of turning anything off.
+  assert.match(home, /const \[showChains, setShowChains\] = useState\(true\);/);
+  assert.match(home, /setShowChains\(Number\(d\.user\.hide_chains\) !== 1\);/);
   assert.match(home, /role="switch" aria-checked=\{showChains\}/);
-  assert.match(home, /vertical === defaultVertical && showChains && \(\s*<NationalDeals/);
-  assert.match(home, /localStorage\.setItem\(CHAINS_KEY, next \? "1" : "0"\)/);
+  assert.match(home, /fetchParams\.set\("chains", "merged"\)/);
+  assert.doesNotMatch(home, /NationalDeals|localStorage\.setItem\(CHAINS_KEY/);
+  const toggle = home.slice(home.indexOf("async function toggleChains()"), home.indexOf("function resetArea()"));
+  assert.match(toggle, /if \(!session\) \{\s*setChainsSignIn/, "signed out, the switch asks for an account");
+  assert.match(toggle, /action: "chains", hideChains: !next/);
   // With chains off, a list with nothing in it says they are hidden rather than absent.
-  assert.match(home, /!showChains && \(\s*<p className="empty-chains">/);
-});
-
-test("the nationwide section asks for a card per brand", async () => {
-  const section = await readFile(new URL("../app/NationalDeals.tsx", import.meta.url), "utf8");
-  assert.match(section, /chains: "separate", group: "brand"/);
-  // An answer from before the grouping is still a list of cards, each its own one offer.
-  assert.match(section, /deal\.chain_offers\?\.length \? deal\.chain_offers : \[deal\]/);
+  assert.match(home, /session && !showChains && \(\s*<p className="empty-chains">/);
+  // And a chain's card says so.
+  assert.match(home, /\{d\.chain && <i className="chain-badge">/);
 });
 
 test("every locale has the market, redemption and nationwide strings", () => {
   const keys = {
     market: ["switchAria", "all", "CA", "US", "pricesCA", "pricesUS", "chipCA", "chipUS", "acrossCA", "acrossUS"],
     redemption: ["heading", "badgeAppOnly", "badgeCode", "badgeCodeNamed", "badgeInStore", "badgeOnline", "copyCode", "codeCopied", "appOnlyNote"],
-    national: ["heading", "subUS", "subCA", "subRegion", "filterAll", "filterNoApp", "filterApp", "filterCode", "showAll", "showFewer", "empty", "endsOn", "count", "locations", "moreOffers", "toggle", "hidden", "showChains", "scheduleVaries"],
+    national: ["nationwide", "toggle", "hidden", "showChains", "signInToHide", "signUp", "signIn"],
   };
   for (const locale of LOCALES) {
     for (const [namespace, names] of Object.entries(keys)) {

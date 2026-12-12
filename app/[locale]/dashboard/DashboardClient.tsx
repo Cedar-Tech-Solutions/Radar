@@ -77,13 +77,12 @@ export default function DashboardClient({ initialSection, canAdminister, canMana
       const scope = nearbyScope(userResult);
       const pro = hasProAccess(userResult.profile.plan, userResult.profile.plan_status, userResult.profile.past_due_since, new Date(), userResult.profile.paused_until, userResult.profile.role);
       const radius = Math.min(scope?.radius || DEFAULT_AREA_RADIUS_KM, maxRadiusKm(pro));
-      // chains=separate, as the homepage asks: the local list leaves the national chains out.
-      // Without it an area's feed opened on McDonald's and Tim Hortons, which reads as paid
-      // placement, and the chains are something a reader turns on, never something led with.
+      // chains=merged, as the homepage asks: chains in the one list, each about what it runs now,
+      // and left out when this account has turned chains off (users.hide_chains, on the server).
       // With no area on file the picker falls back to the recommended list, which is then what the
       // reader is being shown; the overview never does, and says so instead.
       const feedUrl = !wantsFeed ? null
-        : scope ? `/api/deals?limit=50&sort=recommended&chains=separate&postal=${encodeURIComponent(scope.postal)}&radius=${radius}`
+        : scope ? `/api/deals?limit=50&sort=recommended&chains=merged&postal=${encodeURIComponent(scope.postal)}&radius=${radius}`
         : initialSection === "preferences" ? "/api/deals?limit=50&sort=recommended" : null;
       // A local feed that fails is a missing section, not a broken dashboard: an unrecognized
       // postal 422s here, and that must not take the rest of the page down with it.

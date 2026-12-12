@@ -58,6 +58,7 @@ interface ConsentRow {
 
 interface UserActionBody {
   action?: unknown;
+  hideChains?: unknown;
   dealId?: unknown;
   saved?: unknown;
   postal?: unknown;
@@ -113,7 +114,7 @@ export async function GET() {
   if (!user) return apiError(401,"AUTH_REQUIRED","Sign in required.");
   const pro = isPro(user);
   const [profile,favs,savedDeals,locations,savedRestaurants,excludedRestaurants,preferences,consent,deliveries,comingSoonMarkets] = await Promise.all([
-    env.DB.prepare("SELECT id,email,name,role,home_postal,status,language,timezone,country,distance_unit,theme,accent_color,plan,plan_status,past_due_since,paused_until,created_at,stripe_subscription_id,referred_by FROM users WHERE id=?").bind(user.userId)
+    env.DB.prepare("SELECT id,email,name,role,home_postal,status,language,timezone,country,distance_unit,hide_chains,theme,accent_color,plan,plan_status,past_due_since,paused_until,created_at,stripe_subscription_id,referred_by FROM users WHERE id=?").bind(user.userId)
       .first<Record<string, unknown> & { plan_status: string | null; past_due_since: string | null; paused_until: string | null; stripe_subscription_id: string | null; referred_by: string | null; created_at: string }>(),
     // A save of a duplicate that was since folded into another deal (drizzle/0056) is a save of the
     // deal it was folded into: every screen compares these ids with deal ids, and the dashboard's
@@ -367,6 +368,13 @@ export async function POST(request: Request) {
       env.DB.prepare("UPDATE users SET name=?,language=?,country=?,distance_unit=?,timezone=? WHERE id=?").bind(name,language,country,distanceUnit,timezone,user.userId),
       env.DB.prepare("UPDATE notification_preferences SET timezone=?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(timezone,user.userId),
     ]);
+  } else if (body.action === "chains") {
+    // Turning chain restaurants off or back on. An account action, so it is a signed-in one by
+    // construction (the 401 above): signed out, chains are always shown. Only a real boolean
+    // changes anything, so a malformed request cannot turn them off by accident.
+    if (typeof body.hideChains !== "boolean") return apiError(422,"INVALID_CHAINS","Choose whether to show chain restaurants.");
+    await env.DB.prepare("UPDATE users SET hide_chains=? WHERE id=?").bind(body.hideChains ? 1 : 0,user.userId).run();
+    return Response.json({ ok:true,hideChains:body.hideChains });
   } else if (body.action === "theme") {
     const theme = body.theme === "light" || body.theme === "dark" || body.theme === "system" ? body.theme : "system";
     // A Pro-only accent can't be set on a free account, even via a hand-crafted request — the

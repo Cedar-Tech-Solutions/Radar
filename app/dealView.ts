@@ -69,6 +69,10 @@ export const COMPACT_DEAL_FIELDS = [
   "effective_verification_status",
   "hidden_gem",
   "is_chain",
+  // A national chain or a nationwide promotion - the "Chain" badge - and, on such a card in the one
+  // list (`chains=merged`), what it runs other than right now.
+  "chain",
+  "other_day_offers",
   "offer_varies_by_location",
   "distance_km",
   "latitude",

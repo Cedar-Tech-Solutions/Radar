@@ -285,7 +285,7 @@ test("the home hero counts the same cards the list does", async () => {
   assert.match(route, /const grouped = Array\.from\(local\.reduce\(/);
   assert.match(route, /function catalogCounts\(rows: readonly MetaRow\[\], chainsSeparate: boolean\): CountSet/);
   assert.match(route, /cards\.add\(!row\.canonical_restaurant_id \? row\.id : row\.is_chain \? row\.canonical_restaurant_id : `\$\{row\.canonical_restaurant_id\}\|\$\{row\.address\}`\);/);
-  assert.match(route, /const counts = chainsSeparate \? meta\.counts\.separate : meta\.counts\.all;\s*const totalCanonicalOffers = counts\.cards;\s*const cityCount = hideAlcohol \? counts\.foodCities : counts\.cities;/);
+  assert.match(route, /const counts = hideChains \? meta\.counts\.separate : meta\.counts\.all;\s*const totalCanonicalOffers = counts\.cards;\s*const cityCount = hideAlcohol \? counts\.foodCities : counts\.cities;/);
   // The cities the picker lists are counted by the same rule (tests/search-api.test.mjs runs both).
   assert.match(route, /cities: citiesByOffer \? cityTotals\(\) : count\("primary_city"\)/);
   assert.match(route, /uniqueOfferCount:totalCanonicalOffers,\s*cityCount,/);

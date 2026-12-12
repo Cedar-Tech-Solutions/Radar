@@ -328,3 +328,58 @@ html[data-theme="dark"] .deal-copy p.deal-offer-line {
 .kicker {
   color: var(--coral-strong);
 }
+
+/* ---------------------------------------------------------------------------------------------
+   Chain restaurants in the one list. A chain's card shows what it runs now; the rest folds under
+   "Deals from this restaurant on other days". Two classes deep, to outrank `.deal-copy p` and its
+   dark-theme twin in enhancements.css. */
+
+.deal-copy details.other-days {
+  margin: 0 0 10px;
+  font-size: 13px;
+}
+
+.deal-copy details.other-days summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.deal-copy details.other-days ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.deal-copy details.other-days li {
+  display: grid;
+  gap: 1px;
+}
+
+.deal-copy details.other-days li a {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.deal-copy details.other-days li a:hover {
+  text-decoration: underline;
+}
+
+.deal-copy details.other-days li span {
+  color: var(--muted);
+}
+
+/* On the coral results band, so the text takes the band's own colour rather than --muted. */
+.results p.chains-signin {
+  margin: 0 0 14px;
+  font-size: 14px;
+  color: inherit;
+}
+
+.results p.chains-signin a {
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+}

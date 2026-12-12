@@ -40,8 +40,8 @@ test("CardMedia only searches the restaurant's own website for a photo", () => {
   assert.doesNotMatch(source, /website \|\| source|source \|\| website/);
 });
 
-test("the home page and the nationwide list stop handing a source to the logo or the photo", () => {
-  for (const path of ["app/HomeClient.tsx", "app/NationalDeals.tsx"]) {
+test("the home page stops handing a source to the logo or the photo", () => {
+  for (const path of ["app/HomeClient.tsx"]) {
     const source = read(path);
     assert.doesNotMatch(source, /<(BrandLogo|CardMedia)\b[^>]*\bsource=/, `${path} passes a source`);
   }

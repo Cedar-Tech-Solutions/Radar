@@ -247,7 +247,8 @@
       "REFERRAL_CODE_NOT_FOUND": "No se encontró ese código de referido. Revisa cómo está escrito e inténtalo de nuevo.",
       "REFERRAL_LOCKED": "Esta cuenta ya tiene un código de referido y no se puede cambiar.",
       "REFERRAL_WINDOW_CLOSED": "Los códigos de referido solo se pueden agregar en los primeros 7 días después de crear la cuenta.",
-      "REFERRAL_SELF": "No puedes usar tu propio código de referido."
+      "REFERRAL_SELF": "No puedes usar tu propio código de referido.",
+      "INVALID_CHAINS": "Elige si quieres ver las cadenas de restaurantes."
     },
     "fields": {
       "required": "Obligatorio",
@@ -977,7 +978,8 @@
       "feedbackFailed": "No se pudo enviar el comentario. Revísalo e inténtalo de nuevo.",
       "saveFailed": "No se pudo guardar ese elemento. Inténtalo de nuevo.",
       "shareLinkCopied": "Enlace para compartir copiado.",
-      "dealsLoadFailedGeneric": "No se pudieron cargar las ofertas. Verifica tu conexión e inténtalo de nuevo."
+      "dealsLoadFailedGeneric": "No se pudieron cargar las ofertas. Verifica tu conexión e inténtalo de nuevo.",
+      "chainsSaveFailed": "No se pudo guardar tu ajuste de cadenas de restaurantes. Inténtalo de nuevo."
     },
     "results": {
       "latestSourceCheck": "ÚLTIMA VERIFICACIÓN DE FUENTE: {date}",
@@ -1066,7 +1068,8 @@
       "save": "Guardar {restaurant}",
       "removeSaved": "Quitar de ofertas guardadas",
       "saveThis": "Guardar esta oferta",
-      "share": "Compartir {restaurant}"
+      "share": "Compartir {restaurant}",
+      "otherDays": "Ofertas de este restaurante otros días ({count})"
     },
     "loadMore": "Cargar más ofertas",
     "expandRadius": "Ampliar la búsqueda para encontrar más ofertas",
@@ -1383,7 +1386,10 @@
     "toggle": "Cadenas de restaurantes",
     "hidden": "Las cadenas de restaurantes están ocultas.",
     "showChains": "Mostrar las cadenas",
-    "scheduleVaries": "El horario varía según el local"
+    "scheduleVaries": "El horario varía según el local",
+    "signInToHide": "Para ocultar las cadenas de restaurantes necesitas una cuenta gratuita.",
+    "signUp": "Crear una cuenta",
+    "signIn": "Iniciar sesión"
   },
   "notFound": {
     "title": "Esta página se perdió.",

@@ -7,7 +7,7 @@
 // would have no section at all. A client that does not ask - the phone app - sees both lists as
 // they were. These drive the built worker against a real SQLite database made from drizzle/*.sql.
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { mock } from "node:test";
 import { registerHooks } from "node:module";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
@@ -121,10 +121,13 @@ test("without chains=separate, both lists are as they were", async () => {
   assert.deepEqual(national, ["ca-daily"], "and the nationwide list is the branchless promotions alone");
 });
 
-test("with chains=separate, the local list leaves national chains out and keeps local ones", async () => {
+// Since December 2026 hiding chains is an account setting (users.hide_chains), read by the server.
+// A signed-out request is never answered without them, whatever it asks - an app installed before
+// then still sends chains=separate by default.
+test("signed out, chains=separate no longer takes national chains out of the local list", async () => {
   const local = restaurants(await call(`/api/deals?${near}&chains=separate`));
-  assert.ok(!local.includes("Tim Hortons"), "Tim Hortons has moved to the nationwide section");
-  assert.ok(local.includes("The Barley Mow"), "three Ottawa pubs are a chain, not a national one");
+  assert.ok(local.includes("Tim Hortons"), "only an account can hide chains");
+  assert.ok(local.includes("The Barley Mow"));
 });
 
 test("the nationwide list takes in a national chain's branch deals near the reader", async () => {
@@ -238,4 +241,60 @@ test("the compact nationwide list comes whole in one request; every other list s
   assert.equal(whole.results.length, 60, "one request, where it used to take two");
   assert.equal(whole.nextCursor ?? null, null);
   assert.equal((await call("/api/deals?scope=national&country=US&limit=200")).results.length, 50, "the full view is still paged");
+});
+
+// ── chains=merged: chains in the one list ────────────────────────────────────────────────────────
+//
+// What the website and the app ask for since December 2026: national chains ranked among every
+// other place, nationwide promotions included, a "Chain" flag on each, and a chain's card about what
+// it runs right now - the rest carried on the card, and a chain with nothing on now left out.
+
+/** A request answered at `iso`, under its own URL so the shared-answer cache never hands back another hour's. */
+async function at(iso, path) {
+  mock.timers.enable({ apis: ["Date"], now: new Date(iso) });
+  try {
+    return await call(`${path}${path.includes("?") ? "&" : "?"}at=${encodeURIComponent(iso)}`);
+  } finally {
+    mock.timers.reset();
+  }
+}
+// Wednesday 9 December 2026: 4 PM in Ottawa, then 6:30 PM, when neither Pint House window is open.
+const OTTAWA_4PM = "2026-12-09T21:00:00Z";
+const OTTAWA_630PM = "2026-12-09T23:30:00Z";
+
+test("merged, national chains and nationwide promotions share the local list, flagged as chains", async () => {
+  const { results } = await at(OTTAWA_4PM, `/api/deals?${near}&chains=merged&country=CA`);
+  const byName = new Map(results.map((deal) => [deal.restaurant, deal]));
+  assert.equal(byName.get("Tim Hortons")?.chain, true, "a national chain's branch card is in the list");
+  assert.equal(byName.get("Canadian Donut Chain")?.chain, true, "and so is a promotion with no branch");
+  assert.equal(byName.get("Canadian Donut Chain")?.location_scope, "national");
+  assert.equal(byName.get("The Barley Mow")?.chain, false, "a local group with two addresses is not a chain here");
+  const promotion = results.findIndex((deal) => deal.restaurant === "Canadian Donut Chain");
+  assert.ok(results.slice(promotion + 1).every((deal) => deal.distance_km == null), "with no distance, the promotion ranks after the places near the reader");
+});
+
+test("merged, a chain's card leads with what is on now and carries the rest as other days", async () => {
+  const { results } = await at(OTTAWA_4PM, `/api/deals?${near}&chains=merged&country=CA`);
+  const pint = results.find((deal) => deal.restaurant === "Pint House");
+  assert.ok(pint, "Pint House's 3-6 PM happy hour is on");
+  assert.equal(pint.id, "ph-elgin-happy");
+  assert.equal(pint.available_now, true);
+  assert.deepEqual(pint.other_day_offers.map((offer) => offer.id), ["ph-elgin-late"], "the 9 PM window is on the card, not a card of its own");
+  const compact = (await at(OTTAWA_4PM, `/api/deals?${near}&chains=merged&country=CA&view=compact`)).results.find((deal) => deal.restaurant === "Pint House");
+  assert.equal(compact.chain, true, "the phone's compact cards carry the flag");
+  assert.equal(compact.other_day_offers.length, 1, "and the other days");
+});
+
+test("merged, a chain with nothing on now keeps no slot, unless the reader asks about it or another day", async () => {
+  const now = restaurants(await at(OTTAWA_630PM, `/api/deals?${near}&chains=merged&country=CA`));
+  assert.ok(!now.includes("Pint House"), "between its two windows Pint House is not in the list");
+  assert.ok(now.includes("The Barley Mow"), "a place that is not a chain is listed as it always was");
+  assert.ok(restaurants(await at(OTTAWA_630PM, `/api/deals?${near}&chains=merged&country=CA&q=pint%20house`)).includes("Pint House"), "searched for by name, it is there");
+  assert.ok(restaurants(await at(OTTAWA_630PM, `/api/deals?${near}&chains=merged&country=CA&day=wed`)).includes("Pint House"), "and when the reader names a day");
+  assert.ok(restaurants(await at(OTTAWA_630PM, `/api/deals?${near}`)).includes("Pint House"), "a client that does not ask for the one list is answered as before");
+});
+
+test("merged, a saved deal still comes back by id whenever it runs", async () => {
+  const saved = ids(await at(OTTAWA_630PM, "/api/deals?chains=merged&id=ph-elgin-late&id=ca-daily"));
+  assert.deepEqual(saved.sort(), ["ca-daily", "ph-elgin-late"]);
 });

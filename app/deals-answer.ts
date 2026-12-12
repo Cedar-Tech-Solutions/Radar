@@ -88,8 +88,9 @@ export function sharedAnswerKey(request: Request, url: URL): Request | null {
     // be handed one answer.
     if (!url.searchParams.get("country")?.trim()) params.push(["~network-country", network.country || ""]);
     if (!knownTimezone(url.searchParams.get("tz"))) params.push(["~network-timezone", network.timezone || ""]);
-    // And for the nationwide list, its state or province - see networkRegionAt.
-    if (url.searchParams.get("scope") === "national" && !(url.searchParams.get("province") || "").replace(/\./g, "").trim()) {
+    // And for the nationwide list, or the one list with the nationwide promotions in it, its state or
+    // province - see networkRegionAt.
+    if ((url.searchParams.get("scope") === "national" || url.searchParams.get("chains") === "merged") && !(url.searchParams.get("province") || "").replace(/\./g, "").trim()) {
       const point = { latitude: Number(url.searchParams.get("lat")), longitude: Number(url.searchParams.get("lng")) };
       params.push(["~network-region", network.region && network.point && kmBetween(point, network.point) <= NETWORK_REGION_KM ? network.region : ""]);
     }

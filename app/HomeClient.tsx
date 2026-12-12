@@ -20,7 +20,6 @@ import { categoryLabel, cuisineLabel } from "./i18n/staticEnums";
 import { dealLabels } from "./i18n/dealLabels";
 import { hasProAccess } from "./entitlement";
 import { POSTAL_STORAGE_KEY, RETURN_STORAGE_KEY } from "./return-path";
-import NationalDeals from "./NationalDeals";
 import RedemptionPill from "./RedemptionPill";
 import { marketOf, type Market } from "./redemption";
 import { guessMarket, parseMarket, readerTimezone, rememberMarket, storedMarket } from "./market";
@@ -85,19 +84,12 @@ function pushRecentlyViewed(deal: { id: string; slug?: string; restaurant: strin
     /* localStorage unavailable (e.g. private browsing) — recently viewed just won't persist */
   }
 }
-// Whether the reader has asked to see the national chains (NationalDeals). Off until they do: a
-// panel of McDonald's and Boston Pizza above the local list read as a paid placement, which it is
-// not, and it put the one restaurant a reader could not have found without Radar below the ones
-// they pass every day. Kept on this device, like the country choice.
-const CHAINS_KEY = "radar:chains";
-function storedShowChains() {
-  try {
-    return localStorage.getItem(CHAINS_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
+// Chain restaurants are in the one list, ranked like every other place, and on for everyone. Only
+// an account can turn them off (users.hide_chains, drizzle/0183): the server reads the choice for a
+// signed-in request and ignores any for a signed-out one, so the switch here only mirrors it. The
+// per-browser choice this used to keep (localStorage "radar:chains") is no longer read.
 type LocationOffer = { id: string; slug?: string; title: string; price: string; schedule: string; category: string; address: string; city: string; source_url: string; available_today?: boolean };
+type OtherDayOffer = { id: string; slug?: string; title: string; price: string; schedule: string };
 type ChainLocation = { city: string; address: string; postal_prefix: string; source_url: string; offer_available?: boolean; offer?: LocationOffer | null; offers?: LocationOffer[] };
 type Deal = {
   id: string;
@@ -136,6 +128,12 @@ type Deal = {
   dietary_options: string;
   accessibility: string;
   is_chain: boolean;
+  /** A national chain or a nationwide promotion: the "Chain" badge (isChainBrand in app/api/deals/route.ts). */
+  chain?: boolean;
+  /** 'national' for a promotion with no branch: no address, no distance, no directions (drizzle/0050). */
+  location_scope?: string | null;
+  /** A chain's card: what it runs at other times, shown under "Deals from this restaurant on other days". */
+  other_day_offers?: OtherDayOffer[];
   hidden_gem: boolean;
   vertical: string;
   chain_brand: string | null;
@@ -210,6 +208,7 @@ type Session = {
   alert_time: string;
   distance_unit: string;
   country: string;
+  hide_chains?: number;
 };
 type ResolvedLocation = {
   postal?: string;
@@ -418,11 +417,12 @@ export default function HomeClient({ turnstileSiteKey, cityGuides = {}, heroStat
     [serviceStyles, setServiceStyles] = useState<ServiceStyle[]>([]),
     [coverage, setCoverage] = useState<"covered" | "established" | "limited" | "no_coverage">("covered"),
     [vertical, setVertical] = useState<VerticalKey>(defaultVertical);
-  // The country this homepage browses when no location is set - see app/market.ts - and the query
-  // the last load actually ran with, which the nationwide list below repeats.
+  // The country this homepage browses when no location is set - see app/market.ts.
   const [market, setMarket] = useState<Market | null>(null);
-  const [appliedQuery, setAppliedQuery] = useState("");
-  const [showChains, setShowChains] = useState(false);
+  const [showChains, setShowChains] = useState(true);
+  // A signed-out reader who reached for the chains switch: the switch says what an account gets them
+  // instead of turning anything off.
+  const [chainsSignIn, setChainsSignIn] = useState(false);
   const [surpriseBusy, setSurpriseBusy] = useState(false);
   const [catalogRestaurants, setCatalogRestaurants] = useState(0);
   const [catalogCities, setCatalogCities] = useState(0);
@@ -536,7 +536,6 @@ export default function HomeClient({ turnstileSiteKey, cityGuides = {}, heroStat
     else setLoading(false);
     if (askedNearMe) locateMe();
     setRecentlyViewed(loadRecentlyViewed());
-    setShowChains(storedShowChains());
     try {
       if (localStorage.getItem(MOTION_KEY) === "paused") setMotionPaused(true);
     } catch {
@@ -573,6 +572,7 @@ export default function HomeClient({ turnstileSiteKey, cityGuides = {}, heroStat
         setSession(d.user);
         if (d.user) {
           setRadiusUnit(d.user.distance_unit === "mi" ? "mi" : "km");
+          setShowChains(Number(d.user.hide_chains) !== 1);
           const u = await fetch("/api/user").then((r) => r.json()) as UserResponse;
           setSaved(u.favorites || []);
           // This used to only fill the location box, which was worse than doing nothing: a
@@ -709,9 +709,10 @@ export default function HomeClient({ turnstileSiteKey, cityGuides = {}, heroStat
       // A "my location" search names no place, and so no clock: the reader's own goes with it.
       const clock = fetchParams.has("lat") ? readerTimezone() : null;
       if (clock) fetchParams.set("tz", clock);
-      // National chains are shown in their own section, beside this list (NationalDeals), for the
-      // restaurants vertical that section belongs to. Fetch-only, like `locale`.
-      if ((fetchParams.get("vertical") || defaultVertical) === defaultVertical) fetchParams.set("chains", "separate");
+      // Chains in this one list, nationwide promotions included, each chain card about what it runs
+      // right now (chainsMerged in app/api/deals/route.ts). Whether they are hidden is the account's
+      // to say, on the server. Fetch-only, like `locale`.
+      if ((fetchParams.get("vertical") || defaultVertical) === defaultVertical) fetchParams.set("chains", "merged");
       const response = await fetch(`/api/deals?${fetchParams}`, { signal: controller.signal });
       // Parsed before the status is checked, and defensively, because a failing response often has
       // no body to parse at all. A 500 from the worker arrives with zero bytes, and calling
@@ -734,7 +735,6 @@ export default function HomeClient({ turnstileSiteKey, cityGuides = {}, heroStat
       }
       const rows = d.results || [];
       setDeals((current) => append ? [...current, ...rows] : rows);
-      if (!append) setAppliedQuery(fetchParams.get("q") || "");
       if (!append) {
         const applied = Number(fetchParams.get("radius")) || DEFAULT_RADIUS_KM;
         setAppliedRadius(applied);
@@ -1091,16 +1091,27 @@ export default function HomeClient({ turnstileSiteKey, cityGuides = {}, heroStat
   function retry() {
     loadDeals(lastQueryRef.current);
   }
-  // Nothing to refetch: the local list leaves the national chains out either way, and the section
-  // that holds them loads itself when it mounts.
-  function toggleChains() {
+  // Kept on the account, and the list asked again once it is: the server is what leaves chains out.
+  // Signed out, the switch stays on and says what an account gets them - the server would ignore a
+  // signed-out reader's choice anyway.
+  async function toggleChains() {
+    if (!session) {
+      setChainsSignIn((open) => !open);
+      return;
+    }
     const next = !showChains;
     setShowChains(next);
-    try {
-      localStorage.setItem(CHAINS_KEY, next ? "1" : "0");
-    } catch {
-      /* The choice lasts until the page is closed. */
+    const response = await fetch("/api/user", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "chains", hideChains: !next }),
+    }).catch(() => null);
+    if (!response?.ok) {
+      setShowChains(!next);
+      setNotice(t("notices.chainsSaveFailed"));
+      return;
     }
+    loadDeals(lastQueryRef.current);
   }
   function resetArea() {
     setPostal("");
@@ -1625,26 +1636,21 @@ export default function HomeClient({ turnstileSiteKey, cityGuides = {}, heroStat
             ))}
           </div>
           {vertical === defaultVertical && (
-            <button type="button" role="switch" aria-checked={showChains} className="chains-toggle" onClick={toggleChains}>
+            <button type="button" role="switch" aria-checked={showChains} aria-expanded={session ? undefined : chainsSignIn} className="chains-toggle" onClick={toggleChains}>
               <span className="chains-switch" aria-hidden="true" />
               {tNational("toggle")}
             </button>
           )}
         </div>
-        {/* National chains, in a section of their own: the promotions Radar holds no branches for
-            (drizzle/0050), placed by whether the chain trades in the state searched, and every
-            national chain's branch deals near the reader (drizzle/0051) - which the list below
-            leaves out, in both markets. Shown when the reader turns chains on, and fetched only
-            then: until they do, the page is the local list. */}
-        {vertical === defaultVertical && showChains && (
-          <NationalDeals
-            country={activeMarket}
-            region={resolvedLocation && !deviceSearch && marketOf(resolvedLocation.country) === activeMarket ? resolvedLocation.region : null}
-            near={resolvedLocation ? { latitude: resolvedLocation.latitude, longitude: resolvedLocation.longitude, radius: appliedRadius } : null}
-            query={appliedQuery}
-            locale={locale}
-            onVisit={(deal) => { pushRecentlyViewed({ ...deal, emoji: deal.emoji || "" }); rememberReturn(); }}
-          />
+        {/* Chain restaurants are in the list below with everything else. Turning them off is an
+            account setting, so a signed-out reader who reaches for the switch is told that. */}
+        {vertical === defaultVertical && chainsSignIn && !session && (
+          <p className="chains-signin" role="status">
+            {tNational("signInToHide")}{" "}
+            <ChromeLink href={`/sign-up?redirect_url=${encodeURIComponent(`/${locale}`)}`}>{tNational("signUp")}</ChromeLink>
+            {" · "}
+            <ChromeLink href={`/sign-in?redirect_url=${encodeURIComponent(`/${locale}`)}`}>{tNational("signIn")}</ChromeLink>
+          </p>
         )}
         {loading ? (
           <div className="deal-grid skeleton-grid" aria-busy="true" aria-label={t("skeletonAria")}>
@@ -1715,7 +1721,7 @@ export default function HomeClient({ turnstileSiteKey, cityGuides = {}, heroStat
                   </div>
                   <h3 className="restaurant-name">
                     <ChromeLink className="deal-title-link" onClick={(e) => { e.stopPropagation(); pushRecentlyViewed(d); rememberReturn(); }} href={dealPath(d)}>{d.restaurant}</ChromeLink>
-                    {d.is_chain && <i className="chain-badge">{t("dealCard.chain")}</i>}
+                    {d.chain && <i className="chain-badge">{t("dealCard.chain")}</i>}
                     {/* The counterweight to the chain badge: a screen of Tim Hortons and Boston Pizza is
                         what a reader scrolls past, and this is the one word that tells them a line is worth
                         stopping on. Editorial, not derived - see drizzle/0045_hidden_gem.sql. */}
@@ -1727,7 +1733,7 @@ export default function HomeClient({ turnstileSiteKey, cityGuides = {}, heroStat
                     {/* A brand Radar only knows one address for is a chain in name and a single
                         restaurant in practice, and "1 confirmed location" tells a reader strictly
                         less than the street it is on. Count locations, not the chain flag. */}
-                    <MapPin /> {brandLocationCount(d) > 1 ? t(confirmedLocationCount(d) === 1 || !d.participating_locations ? "dealCard.confirmedLocation" : "dealCard.confirmedLocations", { count: confirmedLocationCount(d) }) : `${d.city} · ${d.address}`}
+                    <MapPin /> {d.location_scope === "national" ? tNational("nationwide") : brandLocationCount(d) > 1 ? t(confirmedLocationCount(d) === 1 || !d.participating_locations ? "dealCard.confirmedLocation" : "dealCard.confirmedLocations", { count: confirmedLocationCount(d) }) : `${d.city} · ${d.address}`}
                     {d.distance_km != null && ` · ${t("dealCard.away", { distance: formatDistance(d.distance_km,radiusUnit) })}`}
                   </p>
                   {d.availability && <p className={`availability-line ${d.availability_phase === "now" ? "available" : d.availability_phase === "upcoming" ? "upcoming" : ""}`}><Clock3 /> {d.availability}</p>}
@@ -1741,8 +1747,7 @@ export default function HomeClient({ turnstileSiteKey, cityGuides = {}, heroStat
                   )}
                   {(() => {
                     const offers = offersForCard(d);
-                    // One offer, or none to speak of, reads as it always did.
-                    if (offers.length < 2) return (
+                    const single = (
                       <div className="time">
                         <Clock3 />
                         <span className="time-body">
@@ -1751,6 +1756,11 @@ export default function HomeClient({ turnstileSiteKey, cityGuides = {}, heroStat
                         </span>
                       </div>
                     );
+                    // One offer, or none to speak of, reads as it always did.
+                    if (offers.length < 2) return single;
+                    // So does a chain's card: it is about what the chain runs now, and the rest is
+                    // folded under it, below, as "Deals from this restaurant on other days".
+                    if (d.chain && d.other_day_offers) return single;
                     // Four is a week of nightly specials, which is the shape this exists for.
                     // Past that the card would out-grow the grid, so the rest are counted.
                     const shown = offers.slice(0, 4);
@@ -1769,6 +1779,22 @@ export default function HomeClient({ turnstileSiteKey, cityGuides = {}, heroStat
                       </div>
                     );
                   })()}
+                  {d.chain && d.other_day_offers && d.other_day_offers.length > 0 && (
+                    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events -- only keeps a click on the list from opening the deal
+                    <details className="other-days" onClick={(e) => e.stopPropagation()}>
+                      <summary>{t("dealCard.otherDays", { count: d.other_day_offers.length })}</summary>
+                      <ul>
+                        {d.other_day_offers.map((offer) => (
+                          <li key={offer.id}>
+                            <ChromeLink href={dealPath(offer)} onClick={(e) => { e.stopPropagation(); rememberReturn(); }}>
+                              <b>{offer.title}</b>
+                            </ChromeLink>
+                            <span>{offer.schedule}{offer.price ? ` · ${offer.price}` : ""}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
                   {d.is_chain && d.offer_varies_by_location && (
                     <p className="distance-line">{t("dealCard.priceVariesByLocation")}</p>
                   )}
@@ -1776,7 +1802,7 @@ export default function HomeClient({ turnstileSiteKey, cityGuides = {}, heroStat
                     <ChromeLink onClick={(e) => { e.stopPropagation(); pushRecentlyViewed(d); rememberReturn(); }} href={dealPath(d)}>
                       {t("dealCard.viewDetails")}
                     </ChromeLink>
-                    {brandLocationCount(d) <= 1 && (
+                    {brandLocationCount(d) <= 1 && (d.location_scope === "national" ? null : (
                       <a
                         onClick={(e) => e.stopPropagation()}
                         href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${d.restaurant} ${d.address} ${d.city}`)}`}
@@ -1785,7 +1811,7 @@ export default function HomeClient({ turnstileSiteKey, cityGuides = {}, heroStat
                       >
                         {t("dealCard.directions")}
                       </a>
-                    )}
+                    ))}
                     {brandLocationCount(d) > 1 ? (
                       <button onClick={(e) => { e.stopPropagation(); openDeal(d); }}>{t("dealCard.chooseLocation")}</button>
                     ) : (
@@ -1835,7 +1861,7 @@ export default function HomeClient({ turnstileSiteKey, cityGuides = {}, heroStat
             <p>{t("empty.body")}</p>
             {/* A search for "Tim Hortons" with chains off finds nothing here, since this list never
                 holds them: saying why is the difference between an empty page and a hidden one. */}
-            {vertical === defaultVertical && !showChains && (
+            {vertical === defaultVertical && session && !showChains && (
               <p className="empty-chains">
                 {tNational("hidden")}{" "}
                 <button type="button" onClick={toggleChains}>{tNational("showChains")}</button>

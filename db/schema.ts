@@ -364,6 +364,9 @@ export const users = sqliteTable("users", {
   timezone: text("timezone").notNull().default("America/Toronto"),
   country: text("country").notNull().default("CA"),
   distanceUnit: text("distance_unit").notNull().default("km"),
+  // Chain restaurants left out of this account's deal lists (drizzle/0183). Only an account can turn
+  // chains off; signed out, they are always in.
+  hideChains: integer("hide_chains").notNull().default(0),
   theme: text("theme").notNull().default("dark"),
   accentColor: text("accent_color").notNull().default("coral"),
   // The creator handle this account arrived through, captured once at sign-up from the ?c= link

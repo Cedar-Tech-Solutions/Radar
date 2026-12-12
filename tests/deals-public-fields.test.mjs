@@ -31,6 +31,7 @@ const PUBLIC_FIELDS = new Set([
   "chain_locations", "chain_location_count", "participating_locations", "participating_location_count",
   "other_brand_locations", "brand_offers", "offer_varies_by_location", "brand_name", "chain_offers", "distance_km",
   "availability", "available_today", "available_now", "availability_phase", "tonight", "expiry_timezone",
+  "chain", "other_day_offers",
 ]);
 const LOCATION_FIELDS = new Set([
   "city", "address", "postal_prefix", "region", "source_url", "latitude", "longitude", "location_id", "eligibility",

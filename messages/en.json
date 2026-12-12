@@ -247,7 +247,8 @@
       "REFERRAL_CODE_NOT_FOUND": "That referral code was not found. Check the spelling and try again.",
       "REFERRAL_LOCKED": "This account already has a referral code, and it can't be changed.",
       "REFERRAL_WINDOW_CLOSED": "Referral codes can only be added in the first 7 days after creating an account.",
-      "REFERRAL_SELF": "You can't use your own referral code."
+      "REFERRAL_SELF": "You can't use your own referral code.",
+      "INVALID_CHAINS": "Choose whether to show chain restaurants."
     },
     "fields": {
       "required": "Required",
@@ -977,7 +978,8 @@
       "feedbackFailed": "Feedback could not be sent. Please review it and try again.",
       "saveFailed": "That item could not be saved. Please try again.",
       "shareLinkCopied": "Share link copied.",
-      "dealsLoadFailedGeneric": "Deals could not be loaded. Check your connection and try again."
+      "dealsLoadFailedGeneric": "Deals could not be loaded. Check your connection and try again.",
+      "chainsSaveFailed": "Your chain restaurant setting could not be saved. Try again."
     },
     "results": {
       "latestSourceCheck": "LATEST SOURCE CHECK {date}",
@@ -1066,7 +1068,8 @@
       "save": "Save {restaurant}",
       "removeSaved": "Remove from saved deals",
       "saveThis": "Save this deal",
-      "share": "Share {restaurant}"
+      "share": "Share {restaurant}",
+      "otherDays": "Deals from this restaurant on other days ({count})"
     },
     "loadMore": "Load more deals",
     "expandRadius": "Expand search to find more offers",
@@ -1383,7 +1386,10 @@
     "toggle": "Chain restaurants",
     "hidden": "Chain restaurants are hidden.",
     "showChains": "Show chain restaurants",
-    "scheduleVaries": "Schedule varies by location"
+    "scheduleVaries": "Schedule varies by location",
+    "signInToHide": "Turning off chain restaurants needs a free account.",
+    "signUp": "Create an account",
+    "signIn": "Sign in"
   },
   "notFound": {
     "title": "This page wandered off.",

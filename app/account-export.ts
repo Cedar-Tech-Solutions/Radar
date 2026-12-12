@@ -30,7 +30,7 @@ const many = async (sql: string, ...binds: unknown[]): Promise<Row[]> =>
 /** Builds the export for one account, or null when the account no longer exists. */
 export async function buildAccountExport(userId: string) {
   const profile = await env.DB.prepare(
-    `SELECT id,email,name,role,status,home_postal,language,timezone,country,distance_unit,theme,accent_color,
+    `SELECT id,email,name,role,status,home_postal,language,timezone,country,distance_unit,hide_chains,theme,accent_color,
        alert_days,alert_time,alerts_enabled,plan,plan_status,past_due_since,paused_until,trial_used,winback_sent_at,
        referred_by,referred_campaign,created_at
      FROM users WHERE id=?`,

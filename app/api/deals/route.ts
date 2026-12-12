@@ -274,11 +274,39 @@ type NormalizedDeal = Omit<DealRow, "restaurant" | "slug" | "is_chain" | "hidden
 
 type GroupedDeal = NormalizedDeal & {
   brand_offers: OfferSummary[];
+  /** A chain's card in the one list (`chains=merged`): its offers that are not on right now. */
+  other_day_offers?: OtherDayOffer[];
   offer_varies_by_location?: boolean;
   /** Under group=brand: the brand as the card names it, and every offer on the card, lead first. */
   brand_name?: string;
   chain_offers?: ChainOffer[];
 };
+
+/** An offer a chain's card lists under "deals from this restaurant on other days". */
+type OtherDayOffer = { id: string; slug: string; title: string; price: string; schedule: string };
+// Enough for a week of nightly specials and a couple more; past that a card is a menu.
+const OTHER_DAY_OFFERS_MAX = 8;
+
+/** A chain as the switch and the "Chain" badge mean it - see chainsMerged in GET. */
+function isChainBrand(deal: { national_chain?: boolean | number | null; location_scope?: string | null }) {
+  return Boolean(deal.national_chain) || deal.location_scope === "national";
+}
+
+/**
+ * Whether an offer is on right now, as a chain's card in the one list means it: in its hours, or on
+ * today with no hours to be outside of ("Daily", a promotion that runs all day). available_now alone
+ * is the first; the phase is both.
+ */
+function onNow(deal: { available_now: boolean; availability_phase: string }) {
+  return deal.available_now || deal.availability_phase === "now";
+}
+
+/** Whether a search names the chain itself - "mcdonalds", "tim hortons coffee" - rather than a dish or a kind of deal. */
+function namesChain(normalizedQuery: string, restaurant: string) {
+  if (!normalizedQuery) return false;
+  const name = normalizeSearch(restaurant);
+  return Boolean(name) && (name.includes(normalizedQuery) || normalizedQuery.includes(name));
+}
 
 /** One offer on a nationwide card - what the card prints for it, and where it links. */
 type ChainOffer = {
@@ -1805,11 +1833,13 @@ function offerCities(deal: GroupedDeal) {
  */
 function facetsFor(deals: GroupedDeal[], citiesByOffer: boolean) {
   const count = (key: "cuisine" | "category" | "primary_city" | "effective_verification_status") => Object.entries(deals.reduce((map, deal) => {
+    // A nationwide promotion is in no city, and the place picker is no place for it.
+    if (key === "primary_city" && deal.location_scope === "national") return map;
     const value = String(deal[key] || "Unknown"); map[value] = (map[value] || 0) + 1; return map;
   }, {} as Record<string, number>)).map(([value,total]) => ({ value, total }));
   const cityTotals = () => {
     const totals = new Map<string, number>();
-    for (const deal of deals) for (const city of offerCities(deal)) totals.set(city, (totals.get(city) || 0) + 1);
+    for (const deal of deals) if (deal.location_scope !== "national") for (const city of offerCities(deal)) totals.set(city, (totals.get(city) || 0) + 1);
     return [...totals].map(([value, total]) => ({ value, total }));
   };
   // price_tier is a number and may be null, so it cannot go through `count` above, which keys
@@ -2065,9 +2095,20 @@ export async function GET(request: Request) {
   const searcherPro = Boolean(signedInUser && isPro(signedInUser));
   const maxRadius = maxRadiusKm(searcherPro);
   const radius = clampRadius(url.searchParams.get("radius"), searcherPro);
-  const excludedRestaurantIds = signedInUser
-    ? new Set((await env.DB.prepare("SELECT restaurant_id FROM excluded_restaurants WHERE user_id=?").bind(signedInUser.userId).all<{ restaurant_id: string }>()).results.map((row) => row.restaurant_id))
-    : new Set<string>();
+  // And whether they have turned chain restaurants off (users.hide_chains, drizzle/0183). Only an
+  // account can: chains are on for everyone signed out, whatever the request says, so the switch
+  // being a signed-in one is decided here and not only by the page that draws it. One batch, so the
+  // second read costs no second subrequest.
+  let excludedRestaurantIds = new Set<string>();
+  let viewerHidesChains = false;
+  if (signedInUser) {
+    const [excluded, preference] = await env.DB.batch([
+      env.DB.prepare("SELECT restaurant_id FROM excluded_restaurants WHERE user_id=?").bind(signedInUser.userId),
+      env.DB.prepare("SELECT hide_chains FROM users WHERE id=?").bind(signedInUser.userId),
+    ]);
+    excludedRestaurantIds = new Set((excluded.results as Array<{ restaurant_id: string }>).map((row) => row.restaurant_id));
+    viewerHidesChains = Number((preference.results as Array<{ hide_chains: number | null }>)[0]?.hide_chains) === 1;
+  }
   // Ahead of resolving the place, because a typed city is resolved against the markets it names.
   // The deals themselves come after: which shards of the snapshot a request reads depends on where
   // it resolved to and what it asks for.
@@ -2089,7 +2130,7 @@ export async function GET(request: Request) {
       roughTimezone(deviceMarket === "US" || deviceMarket === "CA" ? deviceMarket : null, devicePoint.latitude, devicePoint.longitude)
     : "";
   // Its state or province, for the nationwide list alone - see networkRegionAt.
-  const deviceRegion = devicePoint && !requestedProvince && url.searchParams.get("scope") === "national" ? networkRegionAt(network, devicePoint, deviceMarket) : null;
+  const deviceRegion = devicePoint && !requestedProvince && (url.searchParams.get("scope") === "national" || url.searchParams.get("chains") === "merged") ? networkRegionAt(network, devicePoint, deviceMarket) : null;
   const { guard, state: geocodeState } = requestGeocodeGuard();
   const resolvedLocation: ResolvedLocation | null = devicePoint
     ? { ...devicePoint, city: requestedCity || "Current location", region: requestedProvince, country: deviceMarket, timezone: deviceZone, accuracy: "device" as const }
@@ -2141,7 +2182,23 @@ export async function GET(request: Request) {
   // nationwide one takes in their branch deals near the reader beside the promotions with no
   // branch at all. That is what gives Canada the section, where every chain deal has a branch.
   // Without it both lists are as they were, which is what the phone app still asks for.
+  //
+  // Only the nationwide list still reads it that way. The local list's chains are the account's to
+  // hide (viewerHidesChains, above), never the request's: before December 2026 a phone sent
+  // `chains=separate` by default, and honoured as it was, every install that never found the switch
+  // would have kept chains out of the list Moe asked to show them in.
   const chainsSeparate = url.searchParams.get("chains") === "separate";
+  // Chains in the one list, as the website and the app show them since December 2026. The local
+  // list takes in the nationwide promotions too - a card per brand, ranked like any other card with
+  // no distance to measure - and a chain's card is about what it runs right now: a chain with
+  // nothing on now keeps no slot in the list, and what it runs at other times is carried on its card
+  // as `other_day_offers`. Asked for by name, so a client that still draws a nationwide section of
+  // its own (an app installed before this) is not shown the promotions twice.
+  const chainsMerged = url.searchParams.get("chains") === "merged" && !nationalOnly;
+  // A chain, as the switch and the "Chain" badge mean it: a brand a reader anywhere in the country
+  // would know (restaurants.national_chain, drizzle/0051), or a promotion that runs nationwide. Not
+  // is_chain, which also marks a local group with two or three addresses.
+  const hideChains = viewerHidesChains && !nationalOnly;
   // And the nationwide list as a card per brand rather than per offer - see where it is grouped,
   // after the sort. Only the nationwide list is grouped this way; the local one is already a card
   // per place.
@@ -2172,6 +2229,11 @@ export async function GET(request: Request) {
     : null;
   const requestedShardCountry = shardCountry(requestedCountry) || browseCountry;
   const countryKeys = (country: string | null) => (country ? [country] : meta.countries).map(countryKey);
+  // The market and state or province a nationwide promotion is placed by in the one list, as the
+  // nationwide list places it below: by the chain's trading footprint.
+  const promotionCountry = [requestedShardCountry, shardCountry(String(resolvedLocation?.country || "").toUpperCase())]
+    .find((country) => country && meta.countries.includes(country)) || null;
+  const promotionRegion = String(requestedProvince || resolvedLocation?.region || deviceRegion || "").toUpperCase();
   let shards: DealsShard[];
   if (ids.size) {
     shards = [await buildShard("ids", { kind: "ids", ids: [...wantedIds], point: origin })];
@@ -2181,7 +2243,10 @@ export async function GET(request: Request) {
     if (chainsSeparate) keys.push(...(origin ? cellsWithin(origin, reachKm) : countryKeys(marketCountry)));
     shards = await loadShards(url.origin, keys);
   } else {
-    shards = await loadShards(url.origin, origin ? cellsWithin(origin, reachKm) : countryKeys(requestedShardCountry));
+    const keys = origin ? cellsWithin(origin, reachKm) : countryKeys(requestedShardCountry);
+    // And the nationwide promotions the one list takes in: the market's, else every market's.
+    if (chainsMerged && !hideChains && !ids.size) keys.push(...(promotionCountry ? [promotionCountry] : meta.countries).map(nationalKey));
+    shards = await loadShards(url.origin, keys);
   }
   const bases = mergeShards(shards);
   // The snapshot's own object for each deal, which the memories below are kept beside.
@@ -2303,12 +2368,21 @@ export async function GET(request: Request) {
   // Except when the request names deals by id. That is the Saved tab asking for what someone
   // saved, and two saved nights at one bar are two things they saved: grouped, only one of them
   // would come back.
+  // A nationwide promotion in the one list: in the market asked about, and from a chain that trades
+  // in the state or province - an unknown footprint is shown rather than hidden, as below.
+  const promotionPlaced = (deal: NormalizedDeal) =>
+    (!promotionCountry || String(deal.country || "").toUpperCase() === promotionCountry) &&
+    (!promotionRegion || !deal.footprint_regions || deal.footprint_regions.includes(promotionRegion));
   const local = nationalOnly ? [] : raw.filter((deal) =>
-    ids.size > 0 || (deal.location_scope !== "national" && !(chainsSeparate && deal.national_chain)));
+    ids.size > 0 || (!(hideChains && isChainBrand(deal)) && (deal.location_scope !== "national" || (chainsMerged && promotionPlaced(deal)))));
   // The addresses each merged card is confirmed at, carried from one merge to the next.
   const confirmedAt = new Map<GroupedDeal, Set<string>>();
   const grouped = Array.from(local.reduce((map, deal) => {
-    const key = ids.size || !deal.canonical_restaurant_id ? deal.id : deal.is_chain ? deal.canonical_restaurant_id : `${deal.canonical_restaurant_id}|${deal.address}`, existing = map.get(key);
+    // A brand's nationwide promotions are a card of their own, apart from its branches': the branch
+    // logic below places a card by where it runs, and a promotion runs nowhere in particular.
+    const key = ids.size || !deal.canonical_restaurant_id ? deal.id
+      : deal.location_scope === "national" ? `national:${String(deal.country || "").toUpperCase()}:${deal.canonical_restaurant_id}`
+      : deal.is_chain ? deal.canonical_restaurant_id : `${deal.canonical_restaurant_id}|${deal.address}`, existing = map.get(key);
     // A copy of participating_locations, not the deal's own array. The push below used to go into
     // the array the cached snapshot holds, so the first deal of every chain group gradually became
     // "confirmed" at every branch any sibling ran at - persisting across requests in the isolate,
@@ -2361,6 +2435,15 @@ export async function GET(request: Request) {
   // at the end, asked of a card before this loop too - see where the loop leaves a card early.
   const inReach = (deal: GroupedDeal) =>
     !resolvedLocation || deal.location_scope === "national" || deal.chain_locations.some((location) => location.offer_available && location.latitude != null && location.longitude != null && kmBetween(point!,{latitude:Number(location.latitude),longitude:Number(location.longitude)}) <= radius);
+  // A brand's nationwide promotions share one card in the one list (see the grouping key), so the
+  // card leads with one that passes the request's filters - one on now first, then one on today -
+  // and a card none of whose promotions pass goes, as a branch card does.
+  const leadPromotions = (deal: GroupedDeal) => {
+    const passing = deal.brand_offers.map((offer) => rawById.get(offer.id)).filter((source): source is NormalizedDeal => !!source && offerMatches(source));
+    const lead = passing.find(onNow) || passing.find((source) => source.available_today) || passing[0];
+    if (!lead) unmatched.add(deal);
+    else if (lead.id !== deal.id) leadWith(deal, lead, deal.brand_offers.length === 1);
+  };
   for (const deal of grouped) {
     // With drinks hidden, a card carries only the offers this visitor may see.
     //
@@ -2417,7 +2500,12 @@ export async function GET(request: Request) {
     }
     // A national deal asked for by id - a saved one - has no branch to choose and nothing to share a
     // card with. Left to the branch logic below it would find no branch and be dropped as unmatched.
-    if (deal.location_scope === "national") { deal.offer_varies_by_location = false; continue; }
+    // In the one list a brand's promotions share a card - see leadPromotions.
+    if (deal.location_scope === "national") {
+      deal.offer_varies_by_location = false;
+      if (chainsMerged && !ids.size) leadPromotions(deal);
+      continue;
+    }
     // Grouped, not keyed: `new Map(brand_offers.map((o) => [o.address, o]))` kept one offer per
     // address, so a branch running three deals showed whichever happened to be read last and the
     // other two could not be reached from the card at all. Twelve Boston Pizza addresses were in
@@ -2543,7 +2631,11 @@ export async function GET(request: Request) {
     // "Today" unless the request named a day: then every candidate already runs on it, and the
     // question is only which is most that day's - Rabbit Hole's Tuesday pizza, not the Tue-Fri
     // happy hour that also happens to be on today.
-    const onTheDay = day ? here : here.filter((offer) => offer.available_today);
+    //
+    // A chain's card in the one list leads with what is on right now, when anything is: that is the
+    // only offer of a chain's the list shows - see chainNowOnly.
+    const runningNow = chainsMerged && isChainBrand(deal) ? here.filter((offer) => { const source = rawById.get(offer.id); return !!source && onNow(source); }) : [];
+    const onTheDay = runningNow.length ? runningNow : day ? here : here.filter((offer) => offer.available_today);
     const lead = onTheDay.length
       ? onTheDay.reduce((best, offer) => scheduleWeekdays(offer.schedule).length < scheduleWeekdays(best.schedule).length ? offer : best)
       : here[0];
@@ -2568,11 +2660,40 @@ export async function GET(request: Request) {
       });
     }
   }
+  // A chain's card in the one list is about what it runs right now. One with nothing on now keeps no
+  // slot - a reader scrolling for somewhere to go should not pass a McDonald's breakfast at 9 PM -
+  // unless the reader is asking about another time (a day or hours named) or about the chain itself
+  // by name, or the request names deals by id (the Saved tab). Whatever else it runs is carried on
+  // the card as "deals from this restaurant on other days": its own branch's offers on a branch card,
+  // the brand's promotions on a nationwide one, each once.
+  const chainNowOnly = chainsMerged && !ids.size && !day && !startTime && !endTime;
+  const chainsNotOn = new Set<GroupedDeal>();
+  if (chainsMerged) {
+    for (const deal of grouped) {
+      if (!isChainBrand(deal) || unmatched.has(deal)) continue;
+      const offers = deal.location_scope === "national"
+        ? deal.brand_offers
+        : deal.chain_locations.find((location) => location.address === deal.address)?.offers || deal.brand_offers;
+      const seen = new Set<string>([`${normalizeSearch(deal.title)}|${normalizeSearch(deal.schedule)}`]);
+      const others: OtherDayOffer[] = [];
+      for (const offer of offers) {
+        const source = rawById.get(offer.id);
+        if (offer.id === deal.id || (source && onNow(source))) continue;
+        const key = `${normalizeSearch(offer.title)}|${normalizeSearch(offer.schedule)}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        others.push({ id: offer.id, slug: offer.slug, title: offer.title, price: offer.price, schedule: offer.schedule });
+        if (others.length >= OTHER_DAY_OFFERS_MAX) break;
+      }
+      deal.other_day_offers = others.sort((a, b) => weekRank(a.schedule) - weekRank(b.schedule));
+      if (chainNowOnly && !onNow(deal) && !namesChain(normalizedQuery, deal.restaurant)) chainsNotOn.add(deal);
+    }
+  }
   // The homepage's "N restaurants · M cities", counted over the whole catalogue the way the local
   // list is grouped, before any filter or place narrows it - see catalogCounts, which is where the
   // counting moved when a request stopped reading the whole catalogue. With drinks hidden, a city
   // whose every listing is a drink is in neither the count nor the place picker (facetsFor).
-  const counts = chainsSeparate ? meta.counts.separate : meta.counts.all;
+  const counts = hideChains ? meta.counts.separate : meta.counts.all;
   const totalCanonicalOffers = counts.cards;
   const cityCount = hideAlcohol ? counts.foodCities : counts.cities;
   let filtered = grouped.filter((deal) =>
@@ -2584,6 +2705,7 @@ export async function GET(request: Request) {
     (!cuisines.length || cuisines.some((value) => value.toLowerCase() === deal.cuisine.toLowerCase())) &&
     (!serviceStyles.size || (deal.service_style != null && serviceStyles.has(deal.service_style))) &&
     !unmatched.has(deal) &&
+    !chainsNotOn.has(deal) &&
     offerMatches(deal) &&
     (!excludedRestaurantIds.size || !deal.canonical_restaurant_id || !excludedRestaurantIds.has(deal.canonical_restaurant_id))
   );
@@ -2757,8 +2879,11 @@ export async function GET(request: Request) {
       primary_city: unusedPrimaryCity, national_chain: unusedNationalChain, discount_percent: unusedDiscount,
       savings_cents: unusedSavings, restaurant_footprint: unusedFootprint, restaurant_country: unusedCountry,
       restaurant_phone: unusedPhone, location_website: unusedLocationWebsite,
-      ...rest
+      ...fields
     } = deal as GroupedDeal & Pick<DealBase, "indexed">;
+    // The "Chain" badge, and what the reader's chain switch hides: a national brand, not any
+    // restaurant with a second address (isChainBrand). The column it reads stays on the server.
+    const rest = { ...fields, chain: isChainBrand(deal) };
     // category/cuisine stay canonical English throughout matching, faceting, and sorting above —
     // category_label/cuisine_label are added display-only fields. title/description/etc. are
     // overlaid with machine-translated copy from deal_translations when available, falling back
@@ -2776,6 +2901,13 @@ export async function GET(request: Request) {
       restrictions: translation?.restrictions ?? rest.restrictions,
       category_label: categoryLabel(rest.category,locale),
       cuisine_label: cuisineLabel(rest.cuisine,locale),
+      // So are a chain's offers on other days.
+      ...(rest.other_day_offers ? {
+        other_day_offers: rest.other_day_offers.map((offer) => {
+          const own = translationOf(offer.id)?.[locale];
+          return own ? { ...offer, title: own.title || offer.title, schedule: own.schedule || offer.schedule, price: own.price || offer.price } : offer;
+        }),
+      } : {}),
       // A brand card's offers are deals of their own, each with its own translation.
       ...(rest.chain_offers ? {
         chain_offers: rest.chain_offers.map((offer) => {
@@ -2877,7 +3009,7 @@ export async function GET(request: Request) {
     totalMatches,
     uniqueOfferCount:totalCanonicalOffers,
     cityCount,
-    appliedFilters:{ q,ids:[...ids],postal,city:requestedCity,province:requestedProvince,country:requestedCountry,radius,cuisines,categories,day,startTime,endTime,availableNow,verifiedOnly,sponsored,sort,vertical,scope:nationalOnly ? "national" : null,chains:chainsSeparate ? "separate" : null,group:groupByBrand ? "brand" : null },
+    appliedFilters:{ q,ids:[...ids],postal,city:requestedCity,province:requestedProvince,country:requestedCountry,radius,cuisines,categories,day,startTime,endTime,availableNow,verifiedOnly,sponsored,sort,vertical,scope:nationalOnly ? "national" : null,chains:hideChains ? "hidden" : chainsMerged ? "merged" : chainsSeparate ? "separate" : null,group:groupByBrand ? "brand" : null },
     // The next step out, if this plan can take it: a free search at 25 km used to be offered 50,
     // which the clamp above then quietly searched at 25 again.
     expandRadius:!nationalOnly && totalMatches < 4 ? widerRadius(radius, maxRadius) : null,

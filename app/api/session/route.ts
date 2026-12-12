@@ -29,6 +29,8 @@ const SESSION_COLUMNS = [
   "alert_time",
   "distance_unit",
   "country",
+  // Whether this account has turned chain restaurants off (drizzle/0183); the homepage's switch.
+  "hide_chains",
 ] as const;
 
 export async function GET() {

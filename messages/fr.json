@@ -247,7 +247,8 @@
       "REFERRAL_CODE_NOT_FOUND": "Ce code de parrainage est introuvable. Vérifiez l’orthographe et réessayez.",
       "REFERRAL_LOCKED": "Ce compte a déjà un code de parrainage, et il ne peut pas être modifié.",
       "REFERRAL_WINDOW_CLOSED": "Un code de parrainage ne peut être ajouté que dans les 7 jours suivant la création du compte.",
-      "REFERRAL_SELF": "Vous ne pouvez pas utiliser votre propre code de parrainage."
+      "REFERRAL_SELF": "Vous ne pouvez pas utiliser votre propre code de parrainage.",
+      "INVALID_CHAINS": "Indiquez si les chaînes de restaurants doivent s’afficher."
     },
     "fields": {
       "required": "Obligatoire",
@@ -977,7 +978,8 @@
       "feedbackFailed": "Le commentaire n'a pas pu être envoyé. Veuillez le relire et réessayer.",
       "saveFailed": "Cet élément n'a pas pu être enregistré. Veuillez réessayer.",
       "shareLinkCopied": "Lien de partage copié.",
-      "dealsLoadFailedGeneric": "Les offres n'ont pas pu être chargées. Vérifiez votre connexion et réessayez."
+      "dealsLoadFailedGeneric": "Les offres n'ont pas pu être chargées. Vérifiez votre connexion et réessayez.",
+      "chainsSaveFailed": "Votre réglage des chaînes de restaurants n’a pas pu être enregistré. Réessayez."
     },
     "results": {
       "latestSourceCheck": "DERNIÈRE VÉRIFICATION DE LA SOURCE : {date}",
@@ -1066,7 +1068,8 @@
       "save": "Enregistrer {restaurant}",
       "removeSaved": "Retirer des offres enregistrées",
       "saveThis": "Enregistrer cette offre",
-      "share": "Partager {restaurant}"
+      "share": "Partager {restaurant}",
+      "otherDays": "Offres de ce restaurant les autres jours ({count})"
     },
     "loadMore": "Charger plus d'offres",
     "expandRadius": "Élargir la recherche pour trouver plus d'offres",
@@ -1383,7 +1386,10 @@
     "toggle": "Chaînes de restaurants",
     "hidden": "Les chaînes de restaurants sont masquées.",
     "showChains": "Afficher les chaînes",
-    "scheduleVaries": "Horaire variable selon le restaurant"
+    "scheduleVaries": "Horaire variable selon le restaurant",
+    "signInToHide": "Pour masquer les chaînes de restaurants, il faut un compte gratuit.",
+    "signUp": "Créer un compte",
+    "signIn": "Se connecter"
   },
   "notFound": {
     "title": "Cette page s'est égarée.",

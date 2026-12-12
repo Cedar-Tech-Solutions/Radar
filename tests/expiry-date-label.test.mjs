@@ -147,7 +147,6 @@ test("the API rows carry the zone and every card passes it", async () => {
   const home = read("app/HomeClient.tsx");
   assert.doesNotMatch(home, /(endDateLabel|expiringSoonLabel)\([^)]*locale\)/, "every label call must pass the zone");
   assert.equal(home.match(/(endDateLabel|expiringSoonLabel)\([a-z]+\.expires_at, locale, [a-z]+\.expiry_timezone\)/g)?.length, 8);
-  assert.match(read("app/NationalDeals.tsx"), /endDateLabel\(offer\.expires_at, locale, offer\.expiry_timezone\)/);
 });
 
 // The deal page: schema.org priceValidUntil and "Offer ends" name the last day where the offer runs.
