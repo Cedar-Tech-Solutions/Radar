@@ -435,7 +435,7 @@ export default function HomeClient({ turnstileSiteKey, cityGuides = {}, heroStat
   const [totalMatches, setTotalMatches] = useState(0);
   // What the list on screen is about by the clock, as the server answered it, and how many places
   // that left out. The server decides "on now" by each restaurant's own local time.
-  const [listWhen, setListWhen] = useState<ListWhen>("now");
+  const [listWhen, setListWhen] = useState<ListWhen>("today");
   const [leftOut, setLeftOut] = useState<{ laterToday: number; otherTimes: number } | null>(null);
   const [latestVerificationDate, setLatestVerificationDate] = useState<string | null>(null);
   const [resolvedLocation, setResolvedLocation] = useState<ResolvedLocation | null>(null);
@@ -1470,13 +1470,14 @@ export default function HomeClient({ turnstileSiteKey, cityGuides = {}, heroStat
                 {t("results.radiusWidened", { from: formatRadius(widenedFrom,radiusUnit), to: formatRadius(appliedRadius,radiusUnit) })}
               </p>
             )}
-            {/* The list is about now, by each restaurant's own clock. This says so, and is the way
-                to what starts later today or runs on other days. */}
+            {/* The list is about today - on now, or starting later - by each restaurant's own clock.
+                This says so, and is the way to only what is on now or to other days. */}
             {!loading && !loadError && (
               <p className="coverage-note when-note" role="status">
                 <span>{t(listWhen === "now" ? "results.whenNow" : listWhen === "today" ? "results.whenToday" : "results.whenAny")}</span>
-                {listWhen !== "now" && <button type="button" onClick={() => runDiscovery({ when: null })}>{t("results.showNow")}</button>}
-                {listWhen === "now" && Boolean(leftOut?.laterToday) && <button type="button" onClick={() => runDiscovery({ when: "today" })}>{t("results.showLaterToday", { count: leftOut!.laterToday })}</button>}
+                {listWhen === "today" && <button type="button" onClick={() => runDiscovery({ when: "now" })}>{t("results.showNow")}</button>}
+                {listWhen === "any" && <button type="button" onClick={() => runDiscovery({ when: null })}>{t("results.showToday")}</button>}
+                {listWhen === "now" && <button type="button" onClick={() => runDiscovery({ when: null })}>{leftOut?.laterToday ? t("results.showLaterToday", { count: leftOut.laterToday }) : t("results.showToday")}</button>}
                 {listWhen !== "any" && Boolean(leftOut && leftOut.laterToday + leftOut.otherTimes) && <button type="button" onClick={() => runDiscovery({ when: "any" })}>{t("results.showAllDays", { count: leftOut!.laterToday + leftOut!.otherTimes })}</button>}
               </p>
             )}

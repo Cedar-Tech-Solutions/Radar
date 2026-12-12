@@ -1003,6 +1003,7 @@
       "whenToday": "Showing deals on now or starting later today, by each restaurant's local time.",
       "whenAny": "Showing deals for every day and time.",
       "showNow": "Only on now",
+      "showToday": "Today's deals",
       "showLaterToday": "Later today ({count})",
       "showAllDays": "All days ({count})"
     },

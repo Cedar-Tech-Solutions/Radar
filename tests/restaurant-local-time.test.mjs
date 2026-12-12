@@ -1,9 +1,9 @@
 // "On now" is decided by the clock at the restaurant, and a list is about what is on now.
 //
 // Moe, 2026-12-12: "Fix the time and date checker to be local to the restaurant time/location based
-// on zip code. Don't show deals that aren't running." So the same instant is 4:30 PM at an Ottawa
+// on zip code. Don't show deals that aren't running." And then: "Later today should be included." So the same instant is 4:30 PM at an Ottawa
 // bar and mid-afternoon at a Calgary one, whoever is asking and from where; a list a reader did not
-// point at another time holds only what is running; and an offer past its end date is in no list.
+// point at another time holds only what is on now or starts later today; and an offer past its end date is in no list.
 // These drive the built worker against a real SQLite database made from drizzle/*.sql.
 import assert from "node:assert/strict";
 import test, { mock } from "node:test";
@@ -105,49 +105,55 @@ const OTTAWA_630PM = "2026-12-09T23:30:00Z"; // 4:30 or 5:30 PM in Calgary
 const OTTAWA_AFTER_MIDNIGHT = "2026-12-09T05:30:00Z";
 
 test("the same instant is read by each restaurant's own clock", async () => {
-  const east = await at(OTTAWA_430PM, near(OTTAWA));
+  const east = await at(OTTAWA_430PM, `${near(OTTAWA)}&when=now`);
   assert.ok(ids(east).includes("east-hh"), "4:30 PM in Ottawa: the Ottawa happy hour is on");
   assert.equal(east.results.find((deal) => deal.id === "east-hh").available_now, true);
-  const west = await at(OTTAWA_430PM, near(CALGARY));
+  const west = await at(OTTAWA_430PM, `${near(CALGARY)}&when=now`);
   assert.deepEqual(ids(west), [], "mid-afternoon in Calgary: the same hours have not started there");
   assert.deepEqual(west.notRunning, { laterToday: 1, otherTimes: 0 }, "and the answer says one place starts later today");
+  // The list as it is by default takes in what starts later today, and says which it is.
+  const upcoming = (await at(OTTAWA_430PM, near(CALGARY))).results.find((deal) => deal.id === "west-hh");
+  assert.equal(upcoming?.availability_phase, "upcoming", "in Calgary it is still to come");
+  assert.equal(upcoming.available_now, false);
 
-  const later = await at(OTTAWA_630PM, near(CALGARY));
-  assert.deepEqual(ids(later), ["west-hh"], "after four in Calgary: on");
+  assert.equal((await at(OTTAWA_630PM, near(CALGARY))).results.find((deal) => deal.id === "west-hh")?.available_now, true, "after four in Calgary: on");
   assert.ok(!ids(await at(OTTAWA_630PM, near(OTTAWA))).includes("east-hh"), "6:30 PM in Ottawa: over for today, and out of the list");
 });
 
 test("the reader's own clock does not move a restaurant's", async () => {
   // A reader whose device is on Calgary time, looking at Ottawa, and one on Toronto time looking at Calgary.
-  assert.ok(ids(await at(OTTAWA_430PM, `${near(OTTAWA)}&tz=America/Edmonton`)).includes("east-hh"));
-  assert.deepEqual(ids(await at(OTTAWA_430PM, `${near(CALGARY)}&tz=America/Toronto`)), []);
+  assert.ok(ids(await at(OTTAWA_430PM, `${near(OTTAWA)}&when=now&tz=America/Edmonton`)).includes("east-hh"));
+  assert.deepEqual(ids(await at(OTTAWA_430PM, `${near(CALGARY)}&when=now&tz=America/Toronto`)), []);
 });
 
-test("a list holds only what is running, and leads a place's card with it", async () => {
+test("a list holds what is on now or starts later today, and leads a place's card with it", async () => {
   const body = await at(OTTAWA_430PM, near(OTTAWA));
-  assert.deepEqual(ids(body), ["east-hh", "wings-wed"], "the happy hour in its hours and the all-day Wednesday offer; not Tuesday's tacos, not a steak night that starts at five");
-  assert.equal(body.appliedFilters.when, "now");
-  assert.deepEqual(body.notRunning, { laterToday: 1, otherTimes: 1 });
-  assert.equal(body.totalMatches, 2);
+  assert.deepEqual(ids(body), ["east-hh", "week-wed", "wings-wed"], "the happy hour in its hours, the all-day Wednesday offer and the steak night that starts at five; not Tuesday's tacos");
+  assert.equal(body.appliedFilters.when, "today");
+  assert.deepEqual(body.notRunning, { laterToday: 0, otherTimes: 1 });
+  assert.equal(body.totalMatches, 3);
+  assert.ok(!ids(body).includes("week-mon"), "the pub's card leads with Wednesday's steak, not Burger Monday");
 
-  const evening = await at("2026-12-09T22:30:00Z", near(OTTAWA));
-  assert.ok(ids(evening).includes("week-wed"), "5:30 PM: the steak night is on, and it leads the pub's card rather than Burger Monday");
-  assert.ok(!ids(evening).includes("week-mon"));
+  // Asked for what is on right now alone, the steak night waits for five.
+  const now = await at(OTTAWA_430PM, `${near(OTTAWA)}&when=now`);
+  assert.deepEqual(ids(now), ["east-hh", "wings-wed"]);
+  assert.deepEqual(now.notRunning, { laterToday: 1, otherTimes: 1 });
+  // And what is over for today is gone from both.
+  const late = await at("2026-12-10T03:30:00Z", near(OTTAWA)); // 10:30 PM
+  assert.deepEqual(ids(late), ["wings-wed"], "the happy hour and the steak night have ended for today");
 });
 
-test("later today, another day, a restaurant by name and a saved deal are there when asked for", async () => {
-  assert.deepEqual(ids(await at(OTTAWA_430PM, `${near(OTTAWA)}&when=today`)), ["east-hh", "week-wed", "wings-wed"], "when=today adds what starts later today");
+test("another day, a restaurant by name and a saved deal are there when asked for", async () => {
   const all = await at(OTTAWA_430PM, `${near(OTTAWA)}&when=any`);
   assert.ok(ids(all).includes("tacos-tue"), "when=any is every day");
   assert.equal(all.notRunning, null);
   assert.ok(ids(await at(OTTAWA_430PM, `${near(OTTAWA)}&day=tue`)).includes("tacos-tue"), "a named day is about that day");
   assert.ok(ids(await at(OTTAWA_430PM, `${near(OTTAWA)}&q=taco%20bar`)).includes("tacos-tue"), "a restaurant asked for by name is shown whenever it runs");
   assert.deepEqual(ids(await at(OTTAWA_430PM, "/api/deals?id=tacos-tue")), ["tacos-tue"], "and so is a saved deal");
-  assert.ok(ids(await at(OTTAWA_430PM, `${near(OTTAWA)}&category=Tonight`)).includes("week-wed"), "Tonight is about what is still to come today");
 });
 
 test("an offer past its end date is in no list", async () => {
-  for (const query of ["", "&when=today", "&when=any", "&day=wed", "&q=gone%20grill"]) {
+  for (const query of ["", "&when=now", "&when=any", "&day=wed", "&q=gone%20grill"]) {
     assert.ok(!ids(await at(OTTAWA_430PM, `${near(OTTAWA)}${query}`)).includes("gone-daily"), `not with "${query}"`);
   }
   const saved = await at(OTTAWA_430PM, "/api/deals?id=gone-daily");

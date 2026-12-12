@@ -328,10 +328,12 @@ function zoneAround(bases: ReadonlyArray<{ latitude: number | null; longitude: n
 /**
  * Which offers a list shows by the clock where each restaurant is.
  *
- * "now" is the list's own answer since December 2026 (Moe: "don't show deals that aren't running"):
- * an offer in its hours, or on all day today. "today" adds what starts later today. "any" is every
- * offer whenever it runs - what a reader gets by naming a day or hours, by asking for saved deals by
- * id, and what the nationwide shelf of an older app still lists.
+ * "today" is the list's own answer since December 2026 (Moe: "don't show deals that aren't
+ * running", then "later today should be included"): an offer in its hours or on all day today, and
+ * one that starts later today. "now" is the first half alone, for a reader who asks for it. "any" is
+ * every offer whenever it runs - what a reader gets by naming a day or hours, by asking for saved
+ * deals by id, and what the nationwide shelf of an older app still lists. An offer whose hours are
+ * over for today, or that runs on another day, is in neither of the first two.
  */
 type When = "now" | "today" | "any";
 
@@ -2356,9 +2358,7 @@ export async function GET(request: Request) {
   const endTime = url.searchParams.get("endTime") || "";
   // See When. A request about another time, or for deals by id, is not about now.
   const whenAsked = url.searchParams.get("when");
-  // "Tonight" is a time too, asked for as a category (see offerMatches): what is still to come today.
-  const tonightAsked = categories.some((value) => value.toLowerCase() === "tonight");
-  const when: When = ids.size || day || startTime || endTime || nationalOnly ? "any" : whenAsked === "any" || whenAsked === "today" ? whenAsked : tonightAsked ? "today" : "now";
+  const when: When = ids.size || day || startTime || endTime || nationalOnly ? "any" : whenAsked === "any" || whenAsked === "now" ? whenAsked : "today";
   const running = (deal: { available_now: boolean; availability_phase: string }) =>
     when === "any" || onNow(deal) || (when === "today" && deal.availability_phase === "upcoming");
   // An offer past its own end date, still public for EXPIRY_GRACE_PERIOD_DAYS until the expiry cron

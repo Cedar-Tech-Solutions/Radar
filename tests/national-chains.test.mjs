@@ -288,15 +288,20 @@ test("merged, a chain's card leads with what is on now and carries the rest as o
   assert.equal(compact.other_day_offers.length, 1, "and the other days");
 });
 
-test("merged, a chain with nothing on now keeps no slot, unless the reader asks about it or another day", async () => {
-  const now = restaurants(await at(OTTAWA_630PM, `/api/deals?${near}&chains=merged&country=CA`));
-  assert.ok(!now.includes("Pint House"), "between its two windows Pint House is not in the list");
+test("merged, a chain with nothing on now or later today keeps no slot, unless the reader asks about it or another day", async () => {
+  // 6:30 PM: between Pint House's two windows. The list takes in what starts later today (Moe,
+  // 2026-12-12: "later today should be included"), so its card is there, leading with the 9 PM one.
+  const evening = (await at(OTTAWA_630PM, `/api/deals?${near}&chains=merged&country=CA`)).results.find((deal) => deal.restaurant === "Pint House");
+  assert.equal(evening?.id, "ph-elgin-late");
+  assert.equal(evening.availability_phase, "upcoming");
+  // Asked for what is on right now alone, it keeps no slot.
+  const now = restaurants(await at(OTTAWA_630PM, `/api/deals?${near}&chains=merged&country=CA&when=now`));
+  assert.ok(!now.includes("Pint House"), "between its two windows Pint House is not on");
   assert.ok(now.includes("The Barley Mow"), "a place whose offer is on all day is listed");
-  assert.ok(restaurants(await at(OTTAWA_630PM, `/api/deals?${near}&chains=merged&country=CA&q=pint%20house`)).includes("Pint House"), "searched for by name, it is there");
-  assert.ok(restaurants(await at(OTTAWA_630PM, `/api/deals?${near}&chains=merged&country=CA&day=wed`)).includes("Pint House"), "and when the reader names a day");
-  // A list is about now for every client since December 2026 (tests/restaurant-local-time.test.mjs),
-  // so one that does not ask for the one list is told the same, and asks for every day by name.
-  assert.ok(!restaurants(await at(OTTAWA_630PM, `/api/deals?${near}`)).includes("Pint House"), "nor for a client that does not ask for the one list");
+  assert.ok(restaurants(await at(OTTAWA_630PM, `/api/deals?${near}&chains=merged&country=CA&when=now&q=pint%20house`)).includes("Pint House"), "searched for by name, it is there");
+  assert.ok(restaurants(await at(OTTAWA_630PM, `/api/deals?${near}&chains=merged&country=CA&when=now&day=wed`)).includes("Pint House"), "and when the reader names a day");
+  // The same for a client that does not ask for the one list (tests/restaurant-local-time.test.mjs).
+  assert.ok(!restaurants(await at(OTTAWA_630PM, `/api/deals?${near}&when=now`)).includes("Pint House"), "nor for a client that does not ask for the one list");
   assert.ok(restaurants(await at(OTTAWA_630PM, `/api/deals?${near}&when=any`)).includes("Pint House"), "and whenever it runs, for a reader who asks for every day");
 });
 

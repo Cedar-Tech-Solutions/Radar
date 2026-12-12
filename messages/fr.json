@@ -1003,6 +1003,7 @@
       "whenToday": "Offres en cours ou qui commencent plus tard aujourd'hui, selon l'heure locale de chaque restaurant.",
       "whenAny": "Offres de tous les jours et de toutes les heures.",
       "showNow": "En cours seulement",
+      "showToday": "Offres d'aujourd'hui",
       "showLaterToday": "Plus tard aujourd'hui ({count})",
       "showAllDays": "Tous les jours ({count})"
     },
