@@ -308,6 +308,33 @@ function namesChain(normalizedQuery: string, restaurant: string) {
   return Boolean(name) && (name.includes(normalizedQuery) || normalizedQuery.includes(name));
 }
 
+/**
+ * The zone the nearest branch to a point keeps, among the deals a request read, or null when it read
+ * none with a place. Nearest by degrees, not kilometres: the deals are the cells around the point
+ * already, and which of them is nearest does not turn on the difference.
+ */
+function zoneAround(bases: ReadonlyArray<{ latitude: number | null; longitude: number | null; timezone: string | null }>, point: { latitude: number; longitude: number }): string | null {
+  let zone: string | null = null, nearest = Infinity;
+  const squeeze = Math.cos(point.latitude * Math.PI / 180);
+  for (const base of bases) {
+    if (!base.timezone || base.latitude == null || base.longitude == null) continue;
+    const north = Number(base.latitude) - point.latitude, east = (Number(base.longitude) - point.longitude) * squeeze;
+    const away = north * north + east * east;
+    if (away < nearest) { nearest = away; zone = base.timezone; }
+  }
+  return zone;
+}
+
+/**
+ * Which offers a list shows by the clock where each restaurant is.
+ *
+ * "now" is the list's own answer since December 2026 (Moe: "don't show deals that aren't running"):
+ * an offer in its hours, or on all day today. "today" adds what starts later today. "any" is every
+ * offer whenever it runs - what a reader gets by naming a day or hours, by asking for saved deals by
+ * id, and what the nationwide shelf of an older app still lists.
+ */
+type When = "now" | "today" | "any";
+
 /** One offer on a nationwide card - what the card prints for it, and where it links. */
 type ChainOffer = {
   id: string;
@@ -2249,6 +2276,11 @@ export async function GET(request: Request) {
     shards = await loadShards(url.origin, keys);
   }
   const bases = mergeShards(shards);
+  // The clock a nationwide offer is read against, for a bare point: the one the restaurants around
+  // it keep, ahead of the device's or the network's. Those are the reader's, and a reader panning
+  // the map to Vancouver from Ottawa is asking about Vancouver's Tuesday. Only when no branch is
+  // within reach does the reader's own clock stand in for the place's.
+  const offerTimezone = (devicePoint && !ids.size ? zoneAround(bases, devicePoint) : null) || readerTimezone;
   // The snapshot's own object for each deal, which the memories below are kept beside.
   const baseById = new Map(bases.map((base) => [base.id, base]));
   const translationOf = (id: string) => {
@@ -2267,7 +2299,7 @@ export async function GET(request: Request) {
     // check has no idea about that and would otherwise call it "Available now" the moment
     // today's happy-hour window opens, contradicting the "Recently ended" badge on the same card.
     const isPastExpiry = !!base.expires_at && parseSqlTimestamp(base.expires_at).getTime() <= nowMs;
-    const zone = base.timezone || (base.location_scope === "national" ? readerTimezone : null);
+    const zone = base.timezone || (base.location_scope === "national" ? offerTimezone : null);
     const available = isPastExpiry
       ? { eligibleToday: false, availableNow: false, phase: "ended" as const, label: dealLabels(locale).offerEnded, tonight: false }
       : availabilityOf(base, zone);
@@ -2322,6 +2354,17 @@ export async function GET(request: Request) {
   const weekday = day ? weekdayNumber(day) : null;
   const startTime = url.searchParams.get("startTime") || "";
   const endTime = url.searchParams.get("endTime") || "";
+  // See When. A request about another time, or for deals by id, is not about now.
+  const whenAsked = url.searchParams.get("when");
+  // "Tonight" is a time too, asked for as a category (see offerMatches): what is still to come today.
+  const tonightAsked = categories.some((value) => value.toLowerCase() === "tonight");
+  const when: When = ids.size || day || startTime || endTime || nationalOnly ? "any" : whenAsked === "any" || whenAsked === "today" ? whenAsked : tonightAsked ? "today" : "now";
+  const running = (deal: { available_now: boolean; availability_phase: string }) =>
+    when === "any" || onNow(deal) || (when === "today" && deal.availability_phase === "upcoming");
+  // An offer past its own end date, still public for EXPIRY_GRACE_PERIOD_DAYS until the expiry cron
+  // retires it: "ended", and not on today. Every other "ended" is ended for today and on today.
+  // No list shows one. A reader who saved it still gets it back by id, marked as ended.
+  const pastItsEnd = (deal: NormalizedDeal) => deal.availability_phase === "ended" && !deal.available_today;
   const availableNow = url.searchParams.get("availableNow") === "true";
   const verifiedOnly = url.searchParams.get("verifiedOnly") === "true";
   // The age-rating control. Applied inside the same predicate as every other filter so it lands
@@ -2374,7 +2417,7 @@ export async function GET(request: Request) {
     (!promotionCountry || String(deal.country || "").toUpperCase() === promotionCountry) &&
     (!promotionRegion || !deal.footprint_regions || deal.footprint_regions.includes(promotionRegion));
   const local = nationalOnly ? [] : raw.filter((deal) =>
-    ids.size > 0 || (!(hideChains && isChainBrand(deal)) && (deal.location_scope !== "national" || (chainsMerged && promotionPlaced(deal)))));
+    ids.size > 0 || (!pastItsEnd(deal) && !(hideChains && isChainBrand(deal)) && (deal.location_scope !== "national" || (chainsMerged && promotionPlaced(deal)))));
   // The addresses each merged card is confirmed at, carried from one merge to the next.
   const confirmedAt = new Map<GroupedDeal, Set<string>>();
   const grouped = Array.from(local.reduce((map, deal) => {
@@ -2440,7 +2483,7 @@ export async function GET(request: Request) {
   // and a card none of whose promotions pass goes, as a branch card does.
   const leadPromotions = (deal: GroupedDeal) => {
     const passing = deal.brand_offers.map((offer) => rawById.get(offer.id)).filter((source): source is NormalizedDeal => !!source && offerMatches(source));
-    const lead = passing.find(onNow) || passing.find((source) => source.available_today) || passing[0];
+    const lead = passing.find(onNow) || passing.find((source) => source.availability_phase === "upcoming") || passing.find((source) => source.available_today) || passing[0];
     if (!lead) unmatched.add(deal);
     else if (lead.id !== deal.id) leadWith(deal, lead, deal.brand_offers.length === 1);
   };
@@ -2633,9 +2676,14 @@ export async function GET(request: Request) {
     // happy hour that also happens to be on today.
     //
     // A chain's card in the one list leads with what is on right now, when anything is: that is the
-    // only offer of a chain's the list shows - see chainNowOnly.
-    const runningNow = chainsMerged && isChainBrand(deal) ? here.filter((offer) => { const source = rawById.get(offer.id); return !!source && onNow(source); }) : [];
-    const onTheDay = runningNow.length ? runningNow : day ? here : here.filter((offer) => offer.available_today);
+    // only offer of a chain's the list shows - see notRunning.
+    //
+    // And so does every card of a list about now: on now first, then - for the list about today, and
+    // for the count of what a list about now left out - what starts later today.
+    const inPhase = (phase: (source: NormalizedDeal) => boolean) => here.filter((offer) => { const source = rawById.get(offer.id); return !!source && phase(source); });
+    const runningNow = when !== "any" || (chainsMerged && isChainBrand(deal)) ? inPhase(onNow) : [];
+    const startingLater = when !== "any" && !runningNow.length ? inPhase((source) => source.availability_phase === "upcoming") : [];
+    const onTheDay = runningNow.length ? runningNow : startingLater.length ? startingLater : day ? here : here.filter((offer) => offer.available_today);
     const lead = onTheDay.length
       ? onTheDay.reduce((best, offer) => scheduleWeekdays(offer.schedule).length < scheduleWeekdays(best.schedule).length ? offer : best)
       : here[0];
@@ -2666,8 +2714,16 @@ export async function GET(request: Request) {
   // by name, or the request names deals by id (the Saved tab). Whatever else it runs is carried on
   // the card as "deals from this restaurant on other days": its own branch's offers on a branch card,
   // the brand's promotions on a nationwide one, each once.
-  const chainNowOnly = chainsMerged && !ids.size && !day && !startTime && !endTime;
-  const chainsNotOn = new Set<GroupedDeal>();
+  //
+  // Since the list as a whole became about now (see When) the same goes for every card in it, chain
+  // or not, whatever the client: a place with nothing running keeps no slot unless the reader names
+  // it. An independent's other nights are already on its card, as the week it lists.
+  const notRunning = new Set<GroupedDeal>();
+  if (when !== "any") {
+    for (const deal of grouped) {
+      if (!unmatched.has(deal) && !running(deal) && !namesChain(normalizedQuery, deal.restaurant)) notRunning.add(deal);
+    }
+  }
   if (chainsMerged) {
     for (const deal of grouped) {
       if (!isChainBrand(deal) || unmatched.has(deal)) continue;
@@ -2686,7 +2742,6 @@ export async function GET(request: Request) {
         if (others.length >= OTHER_DAY_OFFERS_MAX) break;
       }
       deal.other_day_offers = others.sort((a, b) => weekRank(a.schedule) - weekRank(b.schedule));
-      if (chainNowOnly && !onNow(deal) && !namesChain(normalizedQuery, deal.restaurant)) chainsNotOn.add(deal);
     }
   }
   // The homepage's "N restaurants · M cities", counted over the whole catalogue the way the local
@@ -2696,7 +2751,9 @@ export async function GET(request: Request) {
   const counts = hideChains ? meta.counts.separate : meta.counts.all;
   const totalCanonicalOffers = counts.cards;
   const cityCount = hideAlcohol ? counts.foodCities : counts.cities;
-  let filtered = grouped.filter((deal) =>
+  // Every card the request's place and filters keep, whenever it runs: the list, and the count of
+  // what the clock alone left out of it.
+  const placed = grouped.filter((deal) =>
     (!ids.size || wanted(deal)) &&
     (deal.vertical || "restaurant").toLowerCase() === vertical &&
     (!requestedProvince || deal.location_scope === "national" || deal.chain_locations.some((location) => String(location.region || deal.region || "").toLowerCase() === requestedProvince.toLowerCase())) &&
@@ -2705,10 +2762,16 @@ export async function GET(request: Request) {
     (!cuisines.length || cuisines.some((value) => value.toLowerCase() === deal.cuisine.toLowerCase())) &&
     (!serviceStyles.size || (deal.service_style != null && serviceStyles.has(deal.service_style))) &&
     !unmatched.has(deal) &&
-    !chainsNotOn.has(deal) &&
     offerMatches(deal) &&
     (!excludedRestaurantIds.size || !deal.canonical_restaurant_id || !excludedRestaurantIds.has(deal.canonical_restaurant_id))
   );
+  let filtered = notRunning.size ? placed.filter((deal) => !notRunning.has(deal)) : placed;
+  // What a list about now or today left out, for a client to offer: the places with something
+  // starting later today, and the places whose offers run at other times.
+  const leftOut = when === "any" ? null : {
+    laterToday: when === "now" ? placed.reduce((count, deal) => count + Number(notRunning.has(deal) && deal.availability_phase === "upcoming"), 0) : 0,
+    otherTimes: placed.reduce((count, deal) => count + Number(notRunning.has(deal) && deal.availability_phase !== "upcoming"), 0),
+  };
   if (nationalOnly) {
     // The reader's market and region: as the request names them, else wherever it resolved to. A
     // region the chain's footprint does not include is a chain with no restaurant there - Del Taco
@@ -2727,7 +2790,7 @@ export async function GET(request: Request) {
       (deal.location_scope === "national"
         ? !marketRegion || !deal.footprint_regions || deal.footprint_regions.includes(marketRegion)
         : chainsSeparate && deal.national_chain && branchNearby(deal)) &&
-      (!ids.size || wanted(deal)) &&
+      (ids.size ? wanted(deal) : !pastItsEnd(deal)) &&
       (deal.vertical || "restaurant").toLowerCase() === vertical &&
       (!marketCountry || String(deal.country || "").toUpperCase() === marketCountry) &&
       (!cuisines.length || cuisines.some((value) => value.toLowerCase() === deal.cuisine.toLowerCase())) &&
@@ -2763,9 +2826,6 @@ export async function GET(request: Request) {
   }
   const facets = facetsFor(filtered, !origin && !requestedProvince);
   const sort = url.searchParams.get("sort") || "recommended";
-  // An offer past its own end date, still public for EXPIRY_GRACE_PERIOD_DAYS until the expiry cron
-  // retires it: "ended", and not on today. Every other "ended" is ended for today and on today.
-  const pastItsEnd = (deal: NormalizedDeal) => deal.availability_phase === "ended" && !deal.available_today;
   filtered.sort((a,b) => {
     // Nothing national has a distance, so the recommended order's distance step says nothing about
     // it. What is on today goes first: a Tuesday-only price is the wrong lead on a Monday.
@@ -3009,7 +3069,7 @@ export async function GET(request: Request) {
     totalMatches,
     uniqueOfferCount:totalCanonicalOffers,
     cityCount,
-    appliedFilters:{ q,ids:[...ids],postal,city:requestedCity,province:requestedProvince,country:requestedCountry,radius,cuisines,categories,day,startTime,endTime,availableNow,verifiedOnly,sponsored,sort,vertical,scope:nationalOnly ? "national" : null,chains:hideChains ? "hidden" : chainsMerged ? "merged" : chainsSeparate ? "separate" : null,group:groupByBrand ? "brand" : null },
+    appliedFilters:{ q,ids:[...ids],postal,city:requestedCity,province:requestedProvince,country:requestedCountry,radius,cuisines,categories,day,startTime,endTime,when,availableNow,verifiedOnly,sponsored,sort,vertical,scope:nationalOnly ? "national" : null,chains:hideChains ? "hidden" : chainsMerged ? "merged" : chainsSeparate ? "separate" : null,group:groupByBrand ? "brand" : null },
     // The next step out, if this plan can take it: a free search at 25 km used to be offered 50,
     // which the clamp above then quietly searched at 25 again.
     expandRadius:!nationalOnly && totalMatches < 4 ? widerRadius(radius, maxRadius) : null,
@@ -3017,6 +3077,7 @@ export async function GET(request: Request) {
     // never past 25 km (app/radius.ts). Computed here so the website and the app widen the same
     // way; a client never applies it to a radius the reader picked themselves.
     autoWidenRadius:!nationalOnly && resolvedLocation ? autoWidenRadius(radius, totalMatches, searcherPro) : null,
+    notRunning:leftOut,
     latestVerificationDate:latestVerificationDate || null,
     generatedAt:new Date().toISOString(),
   },{ headers: signedInUser

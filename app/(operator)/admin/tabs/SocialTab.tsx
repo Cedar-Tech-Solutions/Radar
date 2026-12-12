@@ -266,7 +266,7 @@ export default function SocialTab() {
       const found: SocialDeal[] = [];
       let cursor: string | null = "0";
       for (let page = 0; page < PAGES && cursor != null; page += 1) {
-        const response = await fetch(`/api/deals?city=${encodeURIComponent(name)}&limit=50&cursor=${cursor}`, { headers: { accept: "application/json" } });
+        const response = await fetch(`/api/deals?city=${encodeURIComponent(name)}&limit=50&when=any&cursor=${cursor}`, { headers: { accept: "application/json" } });
         const body = (await response.json().catch(() => null)) as { results?: SocialDeal[]; nextCursor?: string | null; error?: { message?: string } } | null;
         if (!response.ok || !body?.results) throw new Error(body?.error?.message || "Deals could not be loaded for that city.");
         found.push(...body.results);

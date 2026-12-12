@@ -142,12 +142,15 @@ const within = (name, measured, ceiling) => {
 };
 
 test("a located search reads its own cells, not the catalogue", async () => {
-  const path = `/api/deals?lat=${busiest.lat}&lng=${busiest.lng}&radius=10&tz=America/Toronto&limit=24`;
+  // Every day's offers (when=any): the fullest list a located search answers, and one whose size
+  // does not turn on the hour this runs at. The list about now, the default, is measured below.
+  const path = `/api/deals?lat=${busiest.lat}&lng=${busiest.lng}&radius=10&tz=America/Toronto&limit=24&when=any`;
   const search = await least(path, {});
   const body = JSON.parse(search.body);
   assert.ok(body.results.length >= 10, `a search in ${busiest.city} finds deals, got ${body.results.length}`);
   // Measured at 3-8 ms after the sharded snapshot; 12-35 ms before it.
   within(`a located search in ${busiest.city}`, search, 20);
+  within(`a located search in ${busiest.city}, on now`, await least(path.replace("&when=any", ""), {}), 20);
   const typed = await least(`${path}&q=wings`, {});
   // 33 ms before the search text was normalised once per shard; 3 ms after.
   within("a keyword search", typed, 20);

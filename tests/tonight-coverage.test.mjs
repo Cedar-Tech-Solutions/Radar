@@ -76,8 +76,12 @@ globalThis.caches = { default: { match: async () => undefined, put: async () => 
 globalThis.__TONIGHT_TEST_ENV__ = { DB: d1(database()), ASSETS: { fetch: async () => new Response("", { status: 404 }) } };
 
 const { default: worker } = await import(new URL("../dist/server/index.js", import.meta.url).href);
+// Asked with when=any unless a test says otherwise: these are about the rest of the pipeline, over
+// offers that run on every day of the week, and a list about now (the default since December 2026,
+// see tests/restaurant-local-time.test.mjs) would hold whichever of them the clock happens to allow.
+const anyTime = (query) => (/(?:^|[?&])when=/.test(query) ? query : `${query}${query.includes("?") || !query.startsWith("/") ? "&" : "?"}when=any`);
 async function call(query) {
-  const path = `/api/deals?lat=${TOWN[0]}&lng=${TOWN[1]}&country=CA&tz=${ZONE}&${query}`;
+  const path = `/api/deals?lat=${TOWN[0]}&lng=${TOWN[1]}&country=CA&tz=${ZONE}&${anyTime(query)}`;
   const response = await worker.fetch(new Request(`https://radar.cheap${path}`), globalThis.__TONIGHT_TEST_ENV__, { waitUntil() {}, passThroughOnException() {} });
   for (let i = 0; i < 5 && globalThis.__TONIGHT_TEST_WAITS__.length; i++) { const pending = globalThis.__TONIGHT_TEST_WAITS__; globalThis.__TONIGHT_TEST_WAITS__ = []; await Promise.all(pending); }
   assert.equal(response.status, 200, `${path} answered ${response.status}`);

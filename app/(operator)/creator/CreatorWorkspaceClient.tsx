@@ -196,7 +196,7 @@ export default function CreatorWorkspaceClient() {
     if (!q) { setPickResults(null); return; }
     setPickSearching(true);
     try {
-      const response = await fetch(`/api/deals?view=compact&limit=8&q=${encodeURIComponent(q)}`);
+      const response = await fetch(`/api/deals?view=compact&limit=8&when=any&q=${encodeURIComponent(q)}`);
       const body = await response.json() as { results?: PickCandidate[] };
       setPickResults(body.results || []);
     } catch {

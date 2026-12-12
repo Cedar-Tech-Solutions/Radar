@@ -228,12 +228,17 @@ type UserResponse = { favorites?: string[] };
 // front of a visitor, and an arbitrary Error's message is not.
 class DealsLoadError extends Error {}
 
+type ListWhen = "now" | "today" | "any";
+
 type DealsResponse = {
   results?: Deal[];
   uniqueOfferCount?: number;
   cityCount?: number;
   nextCursor?: string | null;
   totalMatches?: number;
+  /** Which offers the list holds by the clock, and what that left out - see When in app/api/deals/route.ts. */
+  appliedFilters?: { when?: ListWhen };
+  notRunning?: { laterToday: number; otherTimes: number } | null;
   latestVerificationDate?: string | null;
   resolvedLocation?: ResolvedLocation | null;
   resolvedCity?: string | null;
@@ -428,6 +433,10 @@ export default function HomeClient({ turnstileSiteKey, cityGuides = {}, heroStat
   const [catalogCities, setCatalogCities] = useState(0);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [totalMatches, setTotalMatches] = useState(0);
+  // What the list on screen is about by the clock, as the server answered it, and how many places
+  // that left out. The server decides "on now" by each restaurant's own local time.
+  const [listWhen, setListWhen] = useState<ListWhen>("now");
+  const [leftOut, setLeftOut] = useState<{ laterToday: number; otherTimes: number } | null>(null);
   const [latestVerificationDate, setLatestVerificationDate] = useState<string | null>(null);
   const [resolvedLocation, setResolvedLocation] = useState<ResolvedLocation | null>(null);
   // The radius the list on screen was searched with, which the slider is not until the next search.
@@ -748,6 +757,10 @@ export default function HomeClient({ turnstileSiteKey, cityGuides = {}, heroStat
       setCatalogCities(d.cityCount || 0);
       setNextCursor(d.nextCursor || null);
       setTotalMatches(d.totalMatches ?? rows.length);
+      if (!append) {
+        setListWhen(d.appliedFilters?.when || "any");
+        setLeftOut(d.notRunning || null);
+      }
       setLatestVerificationDate(d.latestVerificationDate || null);
       setResolvedLocation(d.resolvedLocation || null);
       setCoverage(d.coverage || "covered");
@@ -1455,6 +1468,16 @@ export default function HomeClient({ turnstileSiteKey, cityGuides = {}, heroStat
             {widenedFrom != null && !loading && (
               <p className="coverage-note" role="status">
                 {t("results.radiusWidened", { from: formatRadius(widenedFrom,radiusUnit), to: formatRadius(appliedRadius,radiusUnit) })}
+              </p>
+            )}
+            {/* The list is about now, by each restaurant's own clock. This says so, and is the way
+                to what starts later today or runs on other days. */}
+            {!loading && !loadError && (
+              <p className="coverage-note when-note" role="status">
+                <span>{t(listWhen === "now" ? "results.whenNow" : listWhen === "today" ? "results.whenToday" : "results.whenAny")}</span>
+                {listWhen !== "now" && <button type="button" onClick={() => runDiscovery({ when: null })}>{t("results.showNow")}</button>}
+                {listWhen === "now" && Boolean(leftOut?.laterToday) && <button type="button" onClick={() => runDiscovery({ when: "today" })}>{t("results.showLaterToday", { count: leftOut!.laterToday })}</button>}
+                {listWhen !== "any" && Boolean(leftOut && leftOut.laterToday + leftOut.otherTimes) && <button type="button" onClick={() => runDiscovery({ when: "any" })}>{t("results.showAllDays", { count: leftOut!.laterToday + leftOut!.otherTimes })}</button>}
               </p>
             )}
             {(coverage === "limited" || coverage === "no_coverage") && !loading && (

@@ -998,7 +998,13 @@
       "tryAgain": "Réessayer",
       "scanning": "Recherche en cours…",
       "match": "{count} résultat",
-      "matches": "{count} résultats"
+      "matches": "{count} résultats",
+      "whenNow": "Offres en cours en ce moment, selon l'heure locale de chaque restaurant.",
+      "whenToday": "Offres en cours ou qui commencent plus tard aujourd'hui, selon l'heure locale de chaque restaurant.",
+      "whenAny": "Offres de tous les jours et de toutes les heures.",
+      "showNow": "En cours seulement",
+      "showLaterToday": "Plus tard aujourd'hui ({count})",
+      "showAllDays": "Tous les jours ({count})"
     },
     "creatorPicks": {
       "label": "Offres choisies par {name}",

@@ -17,6 +17,7 @@ import { resolveRejectionReason } from "../../suggestion-review";
 import { REVIEW_QUEUE_SQL, buildReviewQueue, type ReviewQueueRow } from "../../review-queue";
 import { collectReads, type CollectedReads } from "../../d1-reads";
 import { CLEAR_STAFF_REMINDERS_SQL, OPEN_STAFF_REMINDERS_SQL, type StaffReminder } from "../../staff-reminders";
+import { timezoneForPlace, timezoneForPostal } from "../../place-timezone";
 import {
   DRAFT_ARCHIVE_SQL, DRAFT_AUDIT_SQL, DRAFT_BATCH_READ_SQL, DRAFT_CONFIRM_LOCATIONS_SQL, DRAFT_INSERT_SCHEDULES_SQL,
   DRAFT_PUBLISH_SQL, DRAFT_REVIEW_SQL, DRAFT_VERIFY_EVENTS_SQL, MAX_DRAFT_BATCH, parseDraftBatchItems, planDraftPublish,
@@ -1667,7 +1668,9 @@ async function performAction(current: AppUser, b: AdminActionBody, origin: strin
       const geoLongitude = geocoded?.longitude ?? geoFallback?.longitude ?? null;
       const geoRegion = geocoded?.region || geoFallback?.region || "";
       const geoCountry = geocoded?.country || geoFallback?.country || inferredCountry;
-      const geoTimezone = geocoded?.timezone || geoFallback?.timezone || "America/Toronto";
+      // The branch's own zone, which every "on now" answer about it is read in. From the geocoder,
+      // else from the postal or ZIP code itself, which names its state or province without one.
+      const geoTimezone = geocoded?.timezone || timezoneForPlace({ postal: normalizedFullPostal, region: geoRegion, latitude: geoLatitude, longitude: geoLongitude }) || geoFallback?.timezone || (geoCountry === "US" ? "America/New_York" : "America/Toronto");
       if (geoLatitude === null) warning = "We couldn't confirm an address's location from its postal code — double-check the postal code and address before publishing.";
       let locationId = entry.id;
       if (!locationId) locationId = (await env.DB.prepare("SELECT id FROM restaurant_locations WHERE restaurant_id=? AND lower(address)=lower(?) AND lower(city)=lower(?) LIMIT 1").bind(restaurantId,entry.address,entry.city).first<{id:string}>())?.id || "";
@@ -1783,7 +1786,7 @@ async function performAction(current: AppUser, b: AdminActionBody, origin: strin
               geocoded?.region || geoFallback?.region || "",geocoded?.country || geoFallback?.country || (isCanadianPostal ? "CA" : "US"),
               orphan.postal_prefix,validPostal(typedPostal) ? typedPostal : null,
               geocoded?.latitude ?? geoFallback?.latitude ?? null,geocoded?.longitude ?? geoFallback?.longitude ?? null,
-              geocoded?.timezone || geoFallback?.timezone || "America/Toronto",
+              geocoded?.timezone || timezoneForPlace({ postal: typedPostal, region: geoFallback?.region }) || geoFallback?.timezone || (isCanadianPostal ? "America/Toronto" : "America/New_York"),
               `${slugify(orphan.restaurant)}-${slugify(orphan.city)}-${locationId.slice(-6)}`,orphan.source_url || null,
             ).run();
         }
@@ -1961,7 +1964,7 @@ async function performAction(current: AppUser, b: AdminActionBody, origin: strin
       )
       .run();
     const existingSchedule = await env.DB.prepare("SELECT id FROM deal_schedules WHERE deal_id=? ORDER BY id LIMIT 1").bind(id).first<{id:number}>();
-    if (!existingSchedule) await env.DB.prepare("INSERT INTO deal_schedules(deal_id,display_text,timezone) VALUES(?,?,?)").bind(id,cleanText(s.schedule,180),"America/Toronto").run();
+    if (!existingSchedule) await env.DB.prepare("INSERT INTO deal_schedules(deal_id,display_text,timezone) VALUES(?,?,?)").bind(id,cleanText(s.schedule,180),timezoneForPostal(String(s.postal ?? "")) || "America/Toronto").run();
     await env.DB.prepare("UPDATE suggestions SET status='approved' WHERE id=?")
       .bind(b.id)
       .run();

@@ -4,6 +4,15 @@ export const publicDealPredicate =
   "d.active=1 AND d.status='live' AND d.deleted_at IS NULL AND (d.publish_at IS NULL OR datetime(d.publish_at)<=datetime('now'))";
 
 /**
+ * A public deal that has not passed its own end date, for a list of what a reader can go and get.
+ *
+ * An offer stays 'live' for a few days after expires_at, until the expiry cron retires it, so that
+ * its own page can say it ended. No list should carry it in the meantime: not the search results
+ * (pastItsEnd in app/api/deals/route.ts) and not a city guide.
+ */
+export const currentDealPredicate = `${publicDealPredicate} AND (d.expires_at IS NULL OR datetime(d.expires_at)>datetime('now'))`;
+
+/**
  * What a deal's own page is, as a SQL expression over `deals d`:
  *
  *   'public'  - the deal is public (publicDealPredicate). An ordinary page.

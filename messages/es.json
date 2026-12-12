@@ -998,7 +998,13 @@
       "tryAgain": "Intentar de nuevo",
       "scanning": "Buscando…",
       "match": "{count} coincidencia",
-      "matches": "{count} coincidencias"
+      "matches": "{count} coincidencias",
+      "whenNow": "Ofertas disponibles ahora mismo, según la hora local de cada restaurante.",
+      "whenToday": "Ofertas disponibles ahora o que empiezan más tarde hoy, según la hora local de cada restaurante.",
+      "whenAny": "Ofertas de todos los días y horarios.",
+      "showNow": "Solo las de ahora",
+      "showLaterToday": "Más tarde hoy ({count})",
+      "showAllDays": "Todos los días ({count})"
     },
     "creatorPicks": {
       "label": "Ofertas elegidas por {name}",

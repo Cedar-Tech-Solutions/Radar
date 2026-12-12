@@ -1,4 +1,4 @@
-import { publicDealPredicate } from "./deal-lifecycle";
+import { currentDealPredicate } from "./deal-lifecycle";
 import { slugify } from "./slug";
 
 // The city guides: /en/cities, one hub per city (/en/cities/ottawa-on) and the topic pages under
@@ -198,7 +198,7 @@ export async function cityDeals(db: D1Database, city: CityKey): Promise<CityDeal
       `SELECT d.id, d.slug, d.restaurant, d.title, d.category, d.cuisine, d.price, d.schedule, d.address,
               d.verification_status, d.verified_at, d.created_at, d.updated_at, d.description
          FROM deals d
-        WHERE ${publicDealPredicate}
+        WHERE ${currentDealPredicate}
           AND COALESCE(d.location_scope, '') <> 'national'
           AND (d.location_id IN (SELECT l.id FROM restaurant_locations l WHERE ${IN_CITY})
                OR d.id IN (SELECT dl.deal_id FROM deal_locations dl JOIN restaurant_locations l ON l.id = dl.location_id WHERE ${IN_CITY}))
@@ -207,7 +207,7 @@ export async function cityDeals(db: D1Database, city: CityKey): Promise<CityDeal
     db.prepare(
       `SELECT s.deal_id, s.days FROM deal_schedules s
          JOIN deals d ON d.id = s.deal_id
-        WHERE ${publicDealPredicate}
+        WHERE ${currentDealPredicate}
           AND (d.location_id IN (SELECT l.id FROM restaurant_locations l WHERE ${IN_CITY})
                OR d.id IN (SELECT dl.deal_id FROM deal_locations dl JOIN restaurant_locations l ON l.id = dl.location_id WHERE ${IN_CITY}))`,
     ).bind(...where, ...where).all<{ deal_id: string; days: string }>(),
@@ -264,10 +264,10 @@ export async function guideCities(db: D1Database): Promise<GuideCity[]> {
   const { results } = await db.prepare(
     `WITH placed AS (
        SELECT d.id, d.restaurant, d.location_id AS location_id FROM deals d
-        WHERE ${publicDealPredicate} AND COALESCE(d.location_scope, '') <> 'national' AND d.location_id IS NOT NULL
+        WHERE ${currentDealPredicate} AND COALESCE(d.location_scope, '') <> 'national' AND d.location_id IS NOT NULL
        UNION
        SELECT d.id, d.restaurant, dl.location_id FROM deals d JOIN deal_locations dl ON dl.deal_id = d.id
-        WHERE ${publicDealPredicate} AND COALESCE(d.location_scope, '') <> 'national'
+        WHERE ${currentDealPredicate} AND COALESCE(d.location_scope, '') <> 'national'
      )
      SELECT l.city AS name, COALESCE(l.region, '') AS region, l.country AS country,
             COUNT(DISTINCT LOWER(p.restaurant)) AS restaurants, COUNT(DISTINCT p.id) AS deals
@@ -394,7 +394,7 @@ export interface UnguidedDeal {
  */
 export async function unguidedDeals(db: D1Database): Promise<UnguidedDeal[]> {
   const operating = `l.status = 'operating' AND TRIM(COALESCE(l.city, '')) <> '' AND l.country IS NOT NULL`;
-  const local = `${publicDealPredicate} AND COALESCE(d.location_scope, '') <> 'national'`;
+  const local = `${currentDealPredicate} AND COALESCE(d.location_scope, '') <> 'national'`;
   const { results } = await db.prepare(
     `WITH placed AS (
        SELECT d.id, LOWER(d.restaurant) AS restaurant, l.city, COALESCE(l.region, '') AS region, l.country
@@ -417,7 +417,7 @@ export async function unguidedDeals(db: D1Database): Promise<UnguidedDeal[]> {
      SELECT d.id, d.slug, d.restaurant, d.title, COALESCE(f.place, '') AS place, d.city AS deal_city,
             CASE WHEN COALESCE(d.location_scope, '') = 'national' THEN 1 ELSE 0 END AS national
        FROM deals d LEFT JOIN first_place f ON f.id = d.id
-      WHERE ${publicDealPredicate} AND d.id NOT IN (SELECT id FROM guided)
+      WHERE ${currentDealPredicate} AND d.id NOT IN (SELECT id FROM guided)
       ORDER BY d.restaurant, d.title, d.id`,
   ).bind(MIN_CITY_RESTAURANTS).all<{ id: string; slug: string | null; restaurant: string; title: string; place: string; deal_city: string | null; national: number }>();
   return (results || []).map(({ place, deal_city, national, ...deal }) => {

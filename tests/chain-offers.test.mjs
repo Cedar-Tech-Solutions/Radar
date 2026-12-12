@@ -111,8 +111,9 @@ test("a card leads with the offer that runs today", () => {
   // The candidates are the passing offers at the card's branch.
   assert.match(route, /const here = byWeek\(branch \? branchOffers\.filter\(\(offer\) => passingIds\.has\(offer\.id\)\) : origin \? \[\] : deal\.brand_offers\.filter\(\(offer\) => passingIds\.has\(offer\.id\)\)\)/);
   // Today's, unless the request named a day - then that day's.
-  // (A chain's card in the one list leads with what is on right now first - see chainsMerged.)
-  assert.match(route, /const onTheDay = runningNow\.length \? runningNow : day \? here : here\.filter\(\(offer\) => offer\.available_today\)/);
+  // (In a list about now a card leads with what is on right now first, then with what starts later
+  // today - see When in the route.)
+  assert.match(route, /const onTheDay = runningNow\.length \? runningNow : startingLater\.length \? startingLater : day \? here : here\.filter\(\(offer\) => offer\.available_today\)/);
   // Of those, the one that runs on the fewest days: St-Hubert's Wednesday special, not the daily
   // 4 à 7 that is on every day and so says nothing about this one.
   assert.match(route, /onTheDay\.reduce\(\(best, offer\) => scheduleWeekdays\(offer\.schedule\)\.length < scheduleWeekdays\(best\.schedule\)\.length \? offer : best\)/);
@@ -159,7 +160,7 @@ test("the lead is chosen from the offers that pass the request's filters", () =>
   }
   assert.match(route, /return !!source && offerMatches\(source\)/, "candidates are judged by their own deal row");
   // And the card filter still applies the same predicate, to the lead, once.
-  const filter = route.slice(route.indexOf("let filtered = grouped.filter((deal) =>"), route.indexOf("const facets = facetsFor(filtered,"));
+  const filter = route.slice(route.indexOf("const placed = grouped.filter((deal) =>"), route.indexOf("const facets = facetsFor(filtered,"));
   assert.match(filter, /offerMatches\(deal\) &&/);
   assert.doesNotMatch(filter, /categories\.some\(/, "the category clause lives in offerMatches now, not twice");
 });
@@ -191,7 +192,7 @@ test("the card's branch has to run something that passes within the radius, or t
   // With a location and no such branch, nothing is a candidate.
   assert.match(route, /: origin \? \[\] :/);
   assert.match(route, /if \(!here\.length\) unmatched\.add\(deal\)/);
-  const filter = route.slice(route.indexOf("let filtered = grouped.filter((deal) =>"), route.indexOf("const facets = facetsFor(filtered)"));
+  const filter = route.slice(route.indexOf("const placed = grouped.filter((deal) =>"), route.indexOf("const facets = facetsFor(filtered)"));
   assert.match(filter, /!unmatched\.has\(deal\) &&/, "a place with nothing that passes must not survive on its leftover lead");
 });
 

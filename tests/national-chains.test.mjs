@@ -103,7 +103,10 @@ globalThis.caches = {
 globalThis.__CHAINS_TEST_ENV__ = { DB: d1(database()), ASSETS: { fetch: async () => new Response("", { status: 404 }) } };
 
 const { default: worker } = await import(new URL("../dist/server/index.js", import.meta.url).href);
-async function call(path) {
+async function call(asked) {
+  // Unless it is pinned to an instant (see at), a list is asked for with when=any: a list about now,
+  // the default since December 2026, would hold whichever of these the clock happens to allow.
+  const path = /[?&](?:at|when)=/.test(asked) ? asked : `${asked}&when=any`;
   const response = await worker.fetch(new Request(`https://radar.cheap${path}`), globalThis.__CHAINS_TEST_ENV__, { waitUntil() {}, passThroughOnException() {} });
   for (let i = 0; i < 5 && globalThis.__CHAINS_TEST_WAITS__.length; i++) { const pending = globalThis.__CHAINS_TEST_WAITS__; globalThis.__CHAINS_TEST_WAITS__ = []; await Promise.all(pending); }
   assert.equal(response.status, 200, `${path} answered ${response.status}`);
@@ -288,10 +291,13 @@ test("merged, a chain's card leads with what is on now and carries the rest as o
 test("merged, a chain with nothing on now keeps no slot, unless the reader asks about it or another day", async () => {
   const now = restaurants(await at(OTTAWA_630PM, `/api/deals?${near}&chains=merged&country=CA`));
   assert.ok(!now.includes("Pint House"), "between its two windows Pint House is not in the list");
-  assert.ok(now.includes("The Barley Mow"), "a place that is not a chain is listed as it always was");
+  assert.ok(now.includes("The Barley Mow"), "a place whose offer is on all day is listed");
   assert.ok(restaurants(await at(OTTAWA_630PM, `/api/deals?${near}&chains=merged&country=CA&q=pint%20house`)).includes("Pint House"), "searched for by name, it is there");
   assert.ok(restaurants(await at(OTTAWA_630PM, `/api/deals?${near}&chains=merged&country=CA&day=wed`)).includes("Pint House"), "and when the reader names a day");
-  assert.ok(restaurants(await at(OTTAWA_630PM, `/api/deals?${near}`)).includes("Pint House"), "a client that does not ask for the one list is answered as before");
+  // A list is about now for every client since December 2026 (tests/restaurant-local-time.test.mjs),
+  // so one that does not ask for the one list is told the same, and asks for every day by name.
+  assert.ok(!restaurants(await at(OTTAWA_630PM, `/api/deals?${near}`)).includes("Pint House"), "nor for a client that does not ask for the one list");
+  assert.ok(restaurants(await at(OTTAWA_630PM, `/api/deals?${near}&when=any`)).includes("Pint House"), "and whenever it runs, for a reader who asks for every day");
 });
 
 test("merged, a saved deal still comes back by id whenever it runs", async () => {

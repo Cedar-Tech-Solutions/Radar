@@ -998,7 +998,13 @@
       "tryAgain": "Try again",
       "scanning": "Scanning…",
       "match": "{count} match",
-      "matches": "{count} matches"
+      "matches": "{count} matches",
+      "whenNow": "Showing deals that are on right now, by each restaurant's local time.",
+      "whenToday": "Showing deals on now or starting later today, by each restaurant's local time.",
+      "whenAny": "Showing deals for every day and time.",
+      "showNow": "Only on now",
+      "showLaterToday": "Later today ({count})",
+      "showAllDays": "All days ({count})"
     },
     "creatorPicks": {
       "label": "Deals picked by {name}",

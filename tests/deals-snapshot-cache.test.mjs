@@ -210,8 +210,12 @@ async function isolate(revision = REVISION, data = undefined) {
   const call = (path = "/api/deals?limit=5", headers = {}) => {
     globalThis.__ISOLATE_TOKEN__ = token;
     globalThis.__TEST_ENV__ = env;
+    // A deals list is asked for with when=any: these are about where the snapshot comes from, over
+    // offers on every day of the week, and a list about now (the default since December 2026, see
+    // tests/restaurant-local-time.test.mjs) would hold whichever of them the clock happens to allow.
+    const asked = /^\/api\/deals\?/.test(path) && !/[?&]when=/.test(path) ? `${path}&when=any` : path;
     return worker.fetch(
-      new Request(`https://radar.cheap${path}`, { headers: { accept: "application/json", ...headers } }),
+      new Request(`https://radar.cheap${asked}`, { headers: { accept: "application/json", ...headers } }),
       env,
       { waitUntil(promise) { globalThis.__TEST_WAITS__.push(Promise.resolve(promise).catch(() => {})); }, passThroughOnException() {} },
     );

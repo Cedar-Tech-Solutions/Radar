@@ -83,9 +83,13 @@ for (const table of ["deals", "restaurants", "restaurant_locations", "deal_locat
   db.prepare("INSERT INTO market_coverage (market,region,country,status,minimum_offers) VALUES ('Ottawa','ON','CA','covered',3)").run();
 }
 
+// Asked with when=any unless a test says otherwise: these are about the rest of the pipeline, over
+// offers that run on every day of the week, and a list about now (the default since December 2026,
+// see tests/restaurant-local-time.test.mjs) would hold whichever of them the clock happens to allow.
+const anyTime = (query) => (/(?:^|[?&])when=/.test(query) ? query : `${query}${query.includes("?") || !query.startsWith("/") ? "&" : "?"}when=any`);
 /** The answer, and its text without the one field two answers cannot share: its own clock reading. */
 async function ask(query) {
-  const response = await GET(new Request(`https://radar.cheap/api/deals?${query}`));
+  const response = await GET(new Request(`https://radar.cheap/api/deals?${anyTime(query)}`));
   assert.equal(response.status, 200, `${query} answered ${response.status}`);
   const text = await response.text();
   return { body: JSON.parse(text), same: text.replace(/"generatedAt":"[^"]*"/, "") };

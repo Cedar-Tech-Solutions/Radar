@@ -99,8 +99,12 @@ for (const table of ["deals", "restaurants", "restaurant_locations", "deal_locat
   db.prepare("INSERT INTO users (id,email) VALUES ('u1','u1@example.test'),('u2','u2@example.test')").run();
 }
 
+// Asked with when=any unless a test says otherwise: these are about the rest of the pipeline, over
+// offers that run on every day of the week, and a list about now (the default since December 2026,
+// see tests/restaurant-local-time.test.mjs) would hold whichever of them the clock happens to allow.
+const anyTime = (query) => (/(?:^|[?&])when=/.test(query) ? query : `${query}${query.includes("?") || !query.startsWith("/") ? "&" : "?"}when=any`);
 async function deals(query) {
-  const response = await GET(new Request(`https://radar.cheap/api/deals?${query}`));
+  const response = await GET(new Request(`https://radar.cheap/api/deals?${anyTime(query)}`));
   assert.equal(response.status, 200, `${query} answered ${response.status}`);
   return { body: await response.json(), headers: response.headers };
 }
@@ -293,15 +297,13 @@ test("an answer shaped by who is asking is not cached for anyone else", async ()
   }
 });
 
-// ── ended nationwide offers go last ───────────────────────────────────────────────────
+// ── ended nationwide offers are not listed ─────────────────────────────────────────────
 
-test("a brand whose every offer has ended is listed last, still saying so", async () => {
+// An offer past its own end date stays 'live' until the expiry cron retires it. It used to be
+// listed last, saying it had ended; since December 2026 no list shows an offer that is over.
+test("a brand whose every offer has ended is not listed", async () => {
   const { body } = await deals(`scope=national&country=US&group=brand&tz=${ZONE}`);
-  assert.deepEqual(body.results.map((card) => card.brand_name), ["Zzz Tacos", "Aaa Donuts"],
-    "alphabetical order would put the ended brand first");
-  const ended = body.results[1].chain_offers[0];
-  assert.equal(ended.availability_phase, "ended");
-  assert.equal(ended.available_today, false);
+  assert.deepEqual(body.results.map((card) => card.brand_name), ["Zzz Tacos"]);
 });
 
 // ── The 50 km reach is Pro's ─────────────────────────────────────────────────────────────────

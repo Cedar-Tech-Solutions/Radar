@@ -383,3 +383,11 @@ html[data-theme="dark"] .deal-copy p.deal-offer-line {
   font-weight: 700;
   text-decoration: underline;
 }
+
+/* The line that says the list is about now, with the ways out of it. */
+.when-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.when-note button {
+  font: inherit; font-size: 0.85em; font-weight: 600; color: inherit; cursor: pointer;
+  padding: 3px 10px; border-radius: 999px; border: 1px solid currentColor; background: transparent; opacity: 0.9;
+}
+.when-note button:hover, .when-note button:focus-visible { opacity: 1; background: color-mix(in srgb, currentColor 12%, transparent); }

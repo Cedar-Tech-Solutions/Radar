@@ -17,16 +17,17 @@ async function load(source) {
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
   return import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
 }
-const { kmBetween } = await load(searchSource);
+const { kmBetween, availabilityFromSchedule } = await load(searchSource);
 globalThis.__kmBetween = kmBetween;
+globalThis.__availabilityFromSchedule = availabilityFromSchedule;
 // The radius rules the route imports from app/radius.ts, which is import-free and loads as is.
 globalThis.__radius = await load(await readFile(new URL("../app/radius.ts", import.meta.url), "utf8"));
 const slice = routeSource
   .slice(start, end)
   .replace(/^const DEAL_SQL/m, "export const DEAL_SQL")
   .replace(/^function /gm, "export function ");
-const { DEAL_SQL, groupDeals, postalPrefix, nearRecipient } = await load(
-  `const kmBetween = globalThis.__kmBetween;\nconst { DEFAULT_AREA_RADIUS_KM, MIN_RADIUS_KM, maxRadiusKm } = globalThis.__radius;\n${slice}`,
+const { DEAL_SQL, groupDeals, postalPrefix, nearRecipient, runsToday } = await load(
+  `const kmBetween = globalThis.__kmBetween;\nconst availabilityFromSchedule = globalThis.__availabilityFromSchedule;\nconst { DEFAULT_AREA_RADIUS_KM, MIN_RADIUS_KM, maxRadiusKm } = globalThis.__radius;\n${slice}`,
 );
 
 const OTTAWA = { latitude: 45.4215, longitude: -75.6972 };
@@ -40,15 +41,15 @@ function fixture() {
       title TEXT, price TEXT, city TEXT, address TEXT, schedule TEXT, emoji TEXT, category TEXT, postal_prefix TEXT,
       status TEXT, active INTEGER, deleted_at TEXT, expires_at TEXT, sponsored INTEGER, verified_at TEXT);
     CREATE TABLE restaurant_locations (id TEXT PRIMARY KEY, restaurant_id TEXT, address TEXT, city TEXT,
-      postal_prefix TEXT, latitude REAL, longitude REAL, status TEXT);
+      postal_prefix TEXT, latitude REAL, longitude REAL, status TEXT, timezone TEXT);
     CREATE TABLE deal_locations (deal_id TEXT, location_id TEXT, eligibility TEXT);
   `);
   const deal = (id, city, prefix, restaurantId, locationId, address) =>
     db.prepare("INSERT INTO deals VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, 'live',1,NULL,NULL,0,'2026-09-01')")
       .run(id, id, id, restaurantId, locationId, `${id} title`, "$5", city, address, "Mondays", null, null, prefix);
   const place = (id, restaurantId, address, city, prefix, point) =>
-    db.prepare("INSERT INTO restaurant_locations VALUES (?,?,?,?,?,?,?,'operating')")
-      .run(id, restaurantId, address, city, prefix, point?.latitude ?? null, point?.longitude ?? null);
+    db.prepare("INSERT INTO restaurant_locations VALUES (?,?,?,?,?,?,?,'operating',?)")
+      .run(id, restaurantId, address, city, prefix, point?.latitude ?? null, point?.longitude ?? null, city === "Austin" ? "America/Chicago" : "America/Toronto");
 
   // Single-location Ottawa deal: the restaurant's only location is the deal's own.
   deal("ottawa", "Ottawa", "K1P", "r-ott", "l-ott", "1 Bank St");
@@ -130,9 +131,9 @@ test("a brand-wide deal reaches every branch of its brand with no deal_locations
   // as a confirmed row did, and its closed branch must not.
   const brandDb = fixture();
   brandDb.prepare("INSERT INTO deals (id,slug,restaurant,restaurant_id,location_id,title,price,city,address,schedule,postal_prefix,status,active,sponsored,verified_at,location_scope) VALUES ('national','national','Brand','r-brand','l-brand-aus','Value menu','$5','Austin','3 Congress Ave','Daily','787','live',1,0,'2026-09-01','brand')").run();
-  brandDb.prepare("INSERT INTO restaurant_locations VALUES ('l-brand-aus','r-brand','3 Congress Ave','Austin','787',30.2672,-97.7431,'operating')").run();
-  brandDb.prepare("INSERT INTO restaurant_locations VALUES ('l-brand-kan','r-brand','4 March Rd','Kanata','K2K',45.3088,-75.8992,'operating')").run();
-  brandDb.prepare("INSERT INTO restaurant_locations VALUES ('l-brand-shut','r-brand','5 Bank St','Ottawa','K1P',45.4215,-75.6972,'closed')").run();
+  brandDb.prepare("INSERT INTO restaurant_locations VALUES ('l-brand-aus','r-brand','3 Congress Ave','Austin','787',30.2672,-97.7431,'operating','America/Chicago')").run();
+  brandDb.prepare("INSERT INTO restaurant_locations VALUES ('l-brand-kan','r-brand','4 March Rd','Kanata','K2K',45.3088,-75.8992,'operating','America/Toronto')").run();
+  brandDb.prepare("INSERT INTO restaurant_locations VALUES ('l-brand-shut','r-brand','5 Bank St','Ottawa','K1P',45.4215,-75.6972,'closed','America/Toronto')").run();
   const brandCatalog = groupDeals(brandDb.prepare(DEAL_SQL.replace(/CURRENT_TIMESTAMP/g, "datetime('now')")).all());
   const national = brandCatalog.find((deal) => deal.id === "national");
   assert.ok(national, "the brand-wide deal is in the catalogue");
@@ -140,6 +141,23 @@ test("a brand-wide deal reaches every branch of its brand with no deal_locations
   const recipient = { ...OTTAWA, postal: "K1P 1J1", city: "Ottawa", radius: 25 };
   assert.ok(nearRecipient(national, recipient, postalPrefix(recipient.postal)), "the Kanata branch puts it in range");
   assert.ok(!nearRecipient(national, { ...recipient, radius: 2 }, null), "and a 2 km radius around downtown does not");
+});
+
+test("a roundup carries only what runs that day where the restaurant is", () => {
+  // Wednesday 9 December 2026, 12:30 AM in Ottawa - and still Tuesday evening in Calgary.
+  const at = new Date("2026-12-09T05:30:00Z");
+  assert.equal(runsToday({ schedule: "Tue", timezone: "America/Edmonton" }, at), true, "Tuesday's offer is still on in Calgary");
+  assert.equal(runsToday({ schedule: "Tue", timezone: "America/Toronto" }, at), false, "and over in Ottawa, where it is Wednesday");
+  assert.equal(runsToday({ schedule: "Wed", timezone: "America/Toronto" }, at), true);
+  // 3:30 PM in Ottawa on the Wednesday: lunch is over, the evening's hours are still to come or on.
+  const evening = new Date("2026-12-09T20:30:00Z");
+  assert.equal(runsToday({ schedule: "Daily 11 AM-3 PM", timezone: "America/Toronto" }, evening), false, "today's hours already over");
+  assert.equal(runsToday({ schedule: "Daily 11 AM-3 PM", timezone: "America/Edmonton" }, evening), true, "the same lunch is still on in Calgary, an hour or two behind");
+  assert.equal(runsToday({ schedule: "Wed 8-10 PM", timezone: "America/Toronto" }, evening), true, "starting later today counts");
+  assert.equal(runsToday({ schedule: "Daily", timezone: null }, evening), true, "a row with no zone on record is read as it always was");
+  // And the catalogue the job reads carries each offer's own branch's zone.
+  assert.ok(catalog.length > 0 && catalog.every((deal) => deal.timezone === (deal.city === "Austin" ? "America/Chicago" : "America/Toronto")), "each deal is read in its own branch's zone");
+  assert.match(routeSource, /groupDeals\(rows\.results\)\.filter\(\(deal\) => runsToday\(deal, started\)\)/, "and the job filters the catalogue by it");
 });
 
 const postalSource = await readFile(new URL("../app/postal.ts", import.meta.url), "utf8");

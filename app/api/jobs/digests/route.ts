@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { apiError, hasJobSecret } from "../../../api-utils";
 import { buildDigestEmail, canDeliverTo, emailConfiguration, localParts, sendEmail, signUnsubscribe } from "../../../email";
 import { digestNotification, revokeTokens, sendExpoPush, type PushMessage } from "../../../push";
-import { kmBetween } from "../../../search";
+import { availabilityFromSchedule, kmBetween } from "../../../search";
 import { DEFAULT_AREA_RADIUS_KM, MIN_RADIUS_KM, maxRadiusKm } from "../../../radius";
 import { hasProAccess } from "../../../entitlement";
 import { alertSchedule } from "../../../plan-limits";
@@ -43,6 +43,8 @@ interface DigestDealRow {
   postal_prefix: string | null;
   latitude: number | null;
   longitude: number | null;
+  /** The zone the offer's own branch keeps, which its schedule is read in. */
+  timezone: string | null;
 }
 
 interface DigestDeal extends DigestDealRow {
@@ -56,7 +58,8 @@ interface DigestDeal extends DigestDealRow {
 // the single location the deal itself points at, which is the one-location case.
 const DEAL_SQL = `SELECT d.id,d.slug,d.restaurant,d.title,d.price,d.city,d.schedule,d.emoji,d.category,d.postal_prefix,
   CASE WHEN l.id IS NULL THEN own.latitude ELSE l.latitude END latitude,
-  CASE WHEN l.id IS NULL THEN own.longitude ELSE l.longitude END longitude
+  CASE WHEN l.id IS NULL THEN own.longitude ELSE l.longitude END longitude,
+  COALESCE(l.timezone,own.timezone) timezone
   FROM deals d
   LEFT JOIN restaurant_locations l ON l.restaurant_id=d.restaurant_id AND l.status='operating'
     AND (d.location_scope='brand'
@@ -83,6 +86,16 @@ function groupDeals(rows: DigestDealRow[]): DigestDeal[] {
     if (row.latitude != null && row.longitude != null) deal.points.push({ latitude: row.latitude, longitude: row.longitude });
   }
   return [...byId.values()];
+}
+
+// Whether an offer is still worth a notification at `at`: it runs today where the restaurant is,
+// and today's hours are not already over there. A roundup is sent on the days and at the hour its
+// reader chose, so it is about that day - a Wednesday wing night in Tuesday's roundup is a deal
+// that is not running, and so is a lunch special in one sent at six. Read in the branch's own
+// zone, not the reader's: somebody in Ottawa tracking Vancouver is told about Vancouver's Tuesday.
+function runsToday(deal: { schedule: string; timezone: string | null }, at: Date) {
+  const availability = availabilityFromSchedule(deal.schedule, at, deal.timezone);
+  return availability.eligibleToday && availability.phase !== "ended";
 }
 
 function postalPrefix(postal: string | null) {
@@ -152,7 +165,7 @@ export async function POST(request:Request) {
   // read the whole catalogue regardless - a row per deal per branch, every run - to send nothing
   // most of the time.
   let catalogLoad: Promise<DigestDeal[]> | null = null;
-  const loadCatalog = () => (catalogLoad ??= env.DB.prepare(DEAL_SQL).all<DigestDealRow>().then((rows) => groupDeals(rows.results)));
+  const loadCatalog = () => (catalogLoad ??= env.DB.prepare(DEAL_SQL).all<DigestDealRow>().then((rows) => groupDeals(rows.results).filter((deal) => runsToday(deal, started))));
   let attempted = 0,sent = 0,failed = 0;
   // One recipient's bad row must not end everybody else's run. A timezone the runtime does not
   // know makes localParts throw, and before this catch that throw left the loop: nobody after that
