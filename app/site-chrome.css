@@ -825,6 +825,9 @@ html:has(.cookie-notice) { scroll-padding-bottom: 240px; }
   display: grid;
   gap: 16px;
 }
+/* A grid item is as wide as its content by default, and on a phone a row of chips that scrolls
+   sideways is wider than the screen: without this the whole page scrolled sideways with it. */
+.city-browse > * { min-width: 0; }
 .legal.city-guide .city-browse h2 { font-size: 20px; margin: 0; }
 .legal.city-guide .city-browse h3 {
   margin: 0 0 8px;
