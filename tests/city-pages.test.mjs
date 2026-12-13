@@ -221,3 +221,48 @@ test("the guide pages, and the Worker before them, ask for the fallback before a
   assert.match(missing, /const notFound = await bakedNotFound\(request, env, url, locale\);\s*if \(!notFound\) return null;[\s\S]{0,800}fallback = await cityFallback\(env\.DB, city, topic\);/);
   assert.match(missing, /fallback = await cityFallback\(env\.DB, city, topic\);[\s\S]{0,200}if \(fallback\) \{[\s\S]{0,80}return new Response\(null, \{ status: 308, headers: \{ Location: `\/en\$\{fallback\}`/);
 });
+
+// A deal the research passes add has no deal_schedules row; its days are in its schedule text.
+// The day pages read the rows alone and missed every such deal the home page showed.
+test("a deal with no schedule rows is on the weekdays its schedule text names", async () => {
+  n += 1;
+  const rid = `r${n}`, lid = `l${n}`, did = `d${n}`;
+  restaurant.run(rid, "Text Only Pub", 0);
+  branch.run(lid, rid, `${n} Bank St`, "Ottawa", "ON", "operating");
+  deal.run(did, did, "Text Only Pub", rid, lid, "Lunch special", "Food deal", "Mon-Fri 11 AM-3 PM", "Ottawa", `${n} Bank St`, "$12", "verified", "2026-12-10 12:00:00", "2026-12-10 12:00:00", "live", null, null);
+  const entry = (await cityDeals(harness.env.DB, OTTAWA)).find((candidate) => candidate.restaurant === "Text Only Pub");
+  assert.deepEqual([...entry.days].sort(), ["Fri", "Mon", "Thu", "Tue", "Wed"]);
+  assert.ok(topicBySlug("monday").match(entry) && !topicBySlug("saturday").match(entry));
+});
+
+test("schedule rows are read in any case, as the home page reads them", async () => {
+  n += 1;
+  const rid = `r${n}`, lid = `l${n}`, did = `d${n}`;
+  restaurant.run(rid, "Lower Case Pub", 0);
+  branch.run(lid, rid, `${n} Bank St`, "Ottawa", "ON", "operating");
+  deal.run(did, did, "Lower Case Pub", rid, lid, "Wing night", "Food deal", "Thursdays", "Ottawa", `${n} Bank St`, "$5", "verified", "2026-12-10 12:00:00", "2026-12-10 12:00:00", "live", null, null);
+  days.run(did, "Thu", JSON.stringify(["thursday"]));
+  const entry = (await cityDeals(harness.env.DB, OTTAWA)).find((candidate) => candidate.restaurant === "Lower Case Pub");
+  assert.deepEqual(entry.days, ["Thu"]);
+});
+
+// A chain's offer is one row on its home branch, which can be in another province, with the
+// branches it runs at beside it in deal_locations. The guide showed the home branch's address.
+test("a chain offer homed in another city shows its branches here, never the other city's address", async () => {
+  n += 1;
+  const rid = `r${n}`, home = `l${n}`, did = `d${n}`;
+  restaurant.run(rid, "Faraway Pizza", 1);
+  branch.run(home, rid, "1 Memorial Dr", "Calgary", "AB", "operating");
+  deal.run(did, did, "Faraway Pizza", rid, home, "$15 Lunch", "Food deal", "Mon-Fri 11 AM-3 PM", "Calgary", "1 Memorial Dr", "$15", "verified", "2026-12-10 12:00:00", "2026-12-10 12:00:00", "live", null, null);
+  const link = db.prepare("INSERT INTO deal_locations (deal_id,location_id,eligibility) VALUES (?,?,'confirmed')");
+  link.run(did, home);
+  branch.run(`${home}-o1`, rid, "100 Bank St", "Ottawa", "ON", "operating");
+  link.run(did, `${home}-o1`);
+  let entry = (await cityDeals(harness.env.DB, OTTAWA)).find((candidate) => candidate.restaurant === "Faraway Pizza");
+  assert.equal(entry.locations, 1);
+  assert.equal(entry.address, "100 Bank St", "its one Ottawa branch, not Calgary");
+  branch.run(`${home}-o2`, rid, "200 Rideau St", "Ottawa", "ON", "operating");
+  link.run(did, `${home}-o2`);
+  entry = (await cityDeals(harness.env.DB, OTTAWA)).find((candidate) => candidate.restaurant === "Faraway Pizza");
+  assert.equal(entry.locations, 2, "reads as 2 Ottawa locations");
+});

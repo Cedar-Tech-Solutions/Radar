@@ -1,4 +1,5 @@
 import { currentDealPredicate } from "./deal-lifecycle";
+import { scheduleRowDays, scheduleWeekdays } from "./search";
 import { slugify } from "./slug";
 
 // The city guides: /en/cities, one hub per city (/en/cities/ottawa-on) and the topic pages under
@@ -85,6 +86,9 @@ const DAYS = [
   ["monday", "Mon"], ["tuesday", "Tue"], ["wednesday", "Wed"], ["thursday", "Thu"],
   ["friday", "Fri"], ["saturday", "Sat"], ["sunday", "Sun"],
 ] as const;
+
+/** Weekday short names by number, 0 = Sunday, as search.ts numbers them. */
+const SHORT_DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 
 const word = (pattern: RegExp) => (deal: CityDeal) => pattern.test(deal.text);
 const cuisine = (...names: string[]) => (deal: CityDeal) => names.includes(deal.cuisine);
@@ -193,7 +197,7 @@ export type CityKey = Pick<GuideCity, "name" | "region" | "country">;
  */
 export async function cityDeals(db: D1Database, city: CityKey): Promise<CityDeal[]> {
   const where = [city.name, city.region || "", city.country];
-  const [dealRows, scheduleRows] = await Promise.all([
+  const [dealRows, scheduleRows, branchRows] = await Promise.all([
     db.prepare(
       `SELECT d.id, d.slug, d.restaurant, d.title, d.category, d.cuisine, d.price, d.schedule, d.address,
               d.verification_status, d.verified_at, d.created_at, d.updated_at, d.description
@@ -211,25 +215,56 @@ export async function cityDeals(db: D1Database, city: CityKey): Promise<CityDeal
           AND (d.location_id IN (SELECT l.id FROM restaurant_locations l WHERE ${IN_CITY})
                OR d.id IN (SELECT dl.deal_id FROM deal_locations dl JOIN restaurant_locations l ON l.id = dl.location_id WHERE ${IN_CITY}))`,
     ).bind(...where, ...where).all<{ deal_id: string; days: string }>(),
+    // The deal's branches in this city: its own, and the ones it lists. A chain's offer carries its
+    // home branch on the row, which may be in another city entirely.
+    db.prepare(
+      `SELECT d.id AS deal_id, l.id AS location_id, l.address AS address FROM deals d
+         JOIN restaurant_locations l ON l.id = d.location_id
+        WHERE ${currentDealPredicate} AND ${IN_CITY}
+       UNION
+       SELECT d.id, l.id, l.address FROM deals d
+         JOIN deal_locations dl ON dl.deal_id = d.id
+         JOIN restaurant_locations l ON l.id = dl.location_id
+        WHERE ${currentDealPredicate} AND ${IN_CITY}`,
+    ).bind(...where, ...where).all<{ deal_id: string; location_id: string; address: string }>(),
   ]);
 
+  // A deal's weekdays, as the topic pages name them ("Mon"). From its deal_schedules rows when it
+  // has any that name a day, read the way the home page reads them (any case, whole or short, or
+  // 0-6); otherwise from its schedule text, as the home page's "on now" and day filter do. The day
+  // pages used to read the rows alone, and the research passes add deals with no rows, so every
+  // deal listed since then was missing from /monday ... /sunday while the home page showed it.
   const daysOf = new Map<string, Set<string>>();
   for (const { deal_id, days } of scheduleRows.results || []) {
-    let parsed: unknown = [];
-    try { parsed = JSON.parse(days); } catch { /* an unreadable list names no day */ }
-    if (!Array.isArray(parsed)) continue;
     const set = daysOf.get(deal_id) || new Set<string>();
-    for (const day of parsed) if (typeof day === "string") set.add(day);
+    for (const day of scheduleRowDays(days)) set.add(SHORT_DAY[day]);
     daysOf.set(deal_id, set);
   }
+  const weekdaysOf = (row: Row) => {
+    const fromRows = daysOf.get(row.id);
+    if (fromRows && fromRows.size) return fromRows;
+    return new Set(scheduleWeekdays(String(row.schedule || "")).map((day) => SHORT_DAY[day]));
+  };
+
+  const branchesOf = new Map<string, Map<string, string>>();
+  for (const { deal_id, location_id, address } of branchRows.results || []) {
+    const branches = branchesOf.get(deal_id) || new Map<string, string>();
+    branches.set(location_id, address);
+    branchesOf.set(deal_id, branches);
+  }
+  // Per entry, every branch in this city that it runs at, so a chain's offer counts its branches
+  // here and never shows the address of a branch somewhere else.
+  const entryBranches = new Map<string, Map<string, string>>();
 
   const folded = new Map<string, CityDeal>();
   for (const row of dealRows.results || []) {
     const key = cityDealKey(row.restaurant, row.title);
     const existing = folded.get(key);
+    const branches = entryBranches.get(key) || new Map<string, string>();
+    for (const [id, address] of branchesOf.get(row.id) || []) branches.set(id, address);
+    entryBranches.set(key, branches);
     if (existing) {
-      existing.locations += 1;
-      for (const day of daysOf.get(row.id) || []) if (!existing.days.includes(day)) existing.days.push(day);
+      for (const day of weekdaysOf(row)) if (!existing.days.includes(day)) existing.days.push(day);
       continue;
     }
     folded.set(key, {
@@ -246,10 +281,15 @@ export async function cityDeals(db: D1Database, city: CityKey): Promise<CityDeal
       verified: row.verification_status === "verified",
       createdAt: row.created_at,
       updatedAt: row.updated_at,
-      days: [...(daysOf.get(row.id) || [])],
+      days: [...weekdaysOf(row)],
       locations: 1,
       text: `${row.title} ${row.price} ${row.description || ""}`.toLowerCase(),
     });
+  }
+  for (const [key, entry] of folded) {
+    const branches = [...(entryBranches.get(key) || new Map<string, string>()).values()];
+    entry.locations = Math.max(1, branches.length);
+    if (branches.length === 1 && branches[0]) entry.address = branches[0];
   }
   return [...folded.values()];
 }
