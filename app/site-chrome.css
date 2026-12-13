@@ -539,8 +539,9 @@ main[tabindex="-1"]:focus { outline: none; }
   .motion-toggle { display: none; }
 }
 
-/* The city guides (app/[locale]/cities): a plain list of deals, one row each, on the .legal page.
-   Its topic chips also lead a deal page back into its city guide (.deal-guide). */
+/* The city guides' topic chips (app/[locale]/cities): the nearby-guides row on a guide, the index's
+   top cities, and a deal page's way back into its city guide (.deal-guide). The guide pages' own
+   layout is .city-guide, at the end of this file. */
 .city-page .city-topics,
 .deal-guide .city-topics {
   display: flex;
@@ -563,21 +564,6 @@ main[tabindex="-1"]:focus { outline: none; }
   background: var(--field, #fff);
 }
 .city-page .city-topics strong { background: var(--coral-strong); border-color: var(--coral-strong); color: var(--on-coral); }
-.city-page .city-deals { list-style: none; padding: 0; margin: 18px 0 8px; }
-.city-page .city-deals li {
-  display: grid;
-  gap: 3px;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--line);
-  line-height: 1.45;
-}
-.city-page .city-deal-link { display: grid; gap: 1px; text-decoration: none; }
-.city-page .city-deal-restaurant { color: var(--ink); font-weight: 800; font-size: 17px; }
-.city-page .city-deal-title { color: var(--coral-strong); font-weight: 600; }
-.city-page .city-deal-link:hover .city-deal-title { text-decoration: underline; }
-.city-page .city-deal-meta { color: var(--muted); font-size: 14px; }
-.city-page .city-deal-checked { color: var(--muted); font-size: 12px; letter-spacing: .02em; }
-
 /* The city guides' index (app/[locale]/cities/CityFinder.tsx): search and a country switch over
    the cities grouped by province or state, wider than the legal column so the groups sit side by side. */
 .city-index article { max-width: 1040px; }
@@ -763,4 +749,287 @@ html:has(.cookie-notice) { scroll-padding-bottom: 240px; }
   .hero-stat { padding: 16px 14px; border-inline-start: 0; }
   .hero-stat:nth-child(even) { border-inline-start: 1px solid var(--line); }
   .hero-stat:nth-child(n + 3) { border-top: 1px solid var(--line); }
+}
+
+/* ---- City guides (app/[locale]/cities/[city]) -------------------------------------------------
+   A guide used to be a legal-style document: a 780px column, a headline, two paragraphs of fine
+   print and seventeen identical chips before the first deal, then one alphabetical list of every
+   deal with its prices, days and address run together on a line. Now it reads like the rest of the
+   site: a short hero with the numbers and one action, the topic pages split into "food or drink"
+   and "day", and the deals as cards in two sections, happy hours and food deals. Still the .legal
+   page underneath (its background and header spacing), so every rule here is scoped .city-guide. */
+.legal.city-guide article { max-width: 1120px; padding: 48px 24px 72px; }
+.city-hero { max-width: 760px; }
+.city-guide .city-hero .kicker { display: inline-block; letter-spacing: 2px; }
+.legal.city-guide h1 {
+  font-size: clamp(34px, 5vw, 56px);
+  line-height: 1.02;
+  letter-spacing: -1.5px;
+  margin: 10px 0 14px;
+}
+.legal.city-guide article .city-hero h1 + p {
+  font-size: 18px;
+  line-height: 1.55;
+  border: 0;
+  padding: 0;
+  margin: 0 0 18px;
+  max-width: 640px;
+}
+.legal.city-guide article ul.city-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.legal.city-guide article ul.city-stats li {
+  margin: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--muted);
+}
+.city-stats b { color: var(--ink); font-weight: 700; }
+.city-hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 22px; }
+.legal.city-guide article a.city-cta,
+.legal.city-guide article a.city-cta-secondary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 46px;
+  padding: 12px 20px;
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-decoration: none;
+}
+.legal.city-guide article a.city-cta { background: var(--coral-strong); color: var(--on-coral); }
+.legal.city-guide article a.city-cta:hover { filter: brightness(1.07); }
+.legal.city-guide article a.city-cta-secondary { border: 1px solid var(--line); color: var(--ink); background: var(--field, #fff); }
+.legal.city-guide article a.city-cta-secondary:hover { border-color: var(--muted); }
+.city-crumbs { font-size: 14px; }
+.legal.city-guide article .city-crumbs a { color: var(--muted); font-weight: 600; text-decoration: none; }
+.legal.city-guide article .city-crumbs a::before { content: "\2190\00a0"; }
+.legal.city-guide article .city-crumbs a:hover { color: var(--coral-strong); }
+
+/* Browse: the topic pages in two labelled rows. */
+.city-browse {
+  margin: 40px 0 0;
+  padding: 20px 22px 22px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--ink) 3%, transparent);
+  display: grid;
+  gap: 16px;
+}
+.legal.city-guide .city-browse h2 { font-size: 20px; margin: 0; }
+.legal.city-guide .city-browse h3 {
+  margin: 0 0 8px;
+  font: 700 12px/1.2 var(--font-body), Arial, sans-serif;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.legal.city-guide article ul.city-chips,
+.legal.city-guide article ul.city-days,
+.legal.city-guide article ul.city-deals { list-style: none; padding: 0; margin: 0; color: inherit; line-height: inherit; }
+.legal.city-guide article ul.city-chips li,
+.legal.city-guide article ul.city-days li,
+.legal.city-guide article ul.city-deals li { margin: 0; }
+.city-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.legal.city-guide article .city-chips a,
+.legal.city-guide article .city-chips strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 7px 8px 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--field, #fff);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.legal.city-guide article .city-chips a:hover { border-color: var(--coral-strong); color: var(--coral-strong); }
+.city-chip-count {
+  min-width: 24px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+.legal.city-guide article .city-chips strong { background: var(--coral-strong); border-color: var(--coral-strong); color: var(--on-coral); }
+.city-chips strong .city-chip-count { background: color-mix(in srgb, var(--on-coral) 22%, transparent); color: inherit; }
+.city-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+.legal.city-guide article .city-days a,
+.legal.city-guide article .city-days strong {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 10px 4px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--field, #fff);
+  color: var(--ink);
+  text-decoration: none;
+  line-height: 1.2;
+}
+.legal.city-guide article .city-days a:hover { border-color: var(--coral-strong); }
+.legal.city-guide article .city-days strong { background: var(--coral-strong); border-color: var(--coral-strong); color: var(--on-coral); }
+.city-day-name { font: 700 16px/1.2 var(--font-display), system-ui, sans-serif; }
+.city-day-count { font-size: 12px; font-weight: 500; color: var(--muted); }
+.city-days strong .city-day-count { color: inherit; opacity: .85; }
+
+/* The deals: two sections of cards. */
+.legal.city-guide .city-section h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 26px;
+  margin: 44px 0 14px;
+  scroll-margin-top: 90px;
+}
+.city-section-count {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--coral-strong) 14%, transparent);
+  color: var(--coral-strong);
+  font: 700 14px/1.3 var(--font-body), Arial, sans-serif;
+}
+.city-all-deals { scroll-margin-top: 90px; }
+.city-deals { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.legal.city-guide article li.city-deal {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 18px 18px 14px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--field, #fff);
+  transition: border-color .15s ease, transform .15s ease, box-shadow .15s ease;
+}
+.legal.city-guide article li.city-deal:hover {
+  border-color: var(--coral-strong);
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px color-mix(in srgb, #000 10%, transparent);
+}
+.legal.city-guide article li.city-deal:focus-within { outline: 2px solid var(--coral-strong); outline-offset: 2px; }
+.city-deal-head { display: grid; gap: 6px; justify-items: start; }
+.legal.city-guide article a.city-deal-link { display: grid; gap: 3px; color: inherit; font-weight: inherit; text-decoration: none; }
+.legal.city-guide article a.city-deal-link:focus-visible { outline: none; }
+/* The whole card answers a tap, not just its two lines of text. */
+.city-deal-link::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.city-deal-restaurant {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+.city-deal-title {
+  color: var(--ink);
+  font: 700 19px/1.25 var(--font-display), system-ui, sans-serif;
+  letter-spacing: -.2px;
+  overflow-wrap: anywhere;
+}
+.city-deal:hover .city-deal-title { color: var(--coral-strong); }
+.city-deal-tag {
+  padding: 3px 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  color: var(--coral-strong);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.legal.city-guide article p.city-deal-price {
+  margin: 0;
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.city-deal-facts { display: grid; gap: 4px; margin: 0; font-size: 14px; line-height: 1.4; }
+.city-deal-facts > div { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; }
+.city-deal-facts dt {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  padding-top: 2px;
+}
+.city-deal-facts dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.city-deal-checked {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* The fine print, last, where it no longer stands between a reader and the deals. */
+.city-note {
+  margin: 48px 0 0;
+  padding: 18px 22px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--coral-strong);
+  border-radius: 14px;
+  max-width: 760px;
+}
+.legal.city-guide .city-note h2 { font-size: 17px; margin: 0 0 6px; }
+.legal.city-guide article .city-note p { margin: 0; font-size: 15px; line-height: 1.6; }
+.legal.city-guide .city-related h2 { margin-top: 40px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .legal.city-guide article li.city-deal { transition: none; }
+  .legal.city-guide article li.city-deal:hover { transform: none; }
+}
+@media (pointer: coarse) {
+  .legal.city-guide article .city-chips a { min-height: 44px; }
+}
+@media (max-width: 640px) {
+  .legal.city-guide article { padding: 28px 16px 56px; }
+  .legal.city-guide h1 { font-size: 34px; letter-spacing: -1px; }
+  .legal.city-guide article .city-hero h1 + p { font-size: 16px; }
+  .city-hero-actions > a { flex: 1 1 auto; justify-content: center; }
+  .city-browse { margin-top: 28px; padding: 16px 0 18px; border-radius: 16px; }
+  .legal.city-guide .city-browse h2,
+  .legal.city-guide .city-browse h3 { padding: 0 16px; }
+  /* One row each that scrolls sideways, rather than five rows of chips before the first deal. */
+  .city-chips,
+  .city-days {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 2px 16px 4px;
+    scrollbar-width: none;
+    scroll-snap-type: x proximity;
+  }
+  .city-chips::-webkit-scrollbar,
+  .city-days::-webkit-scrollbar { display: none; }
+  .city-chips > li,
+  .city-days > li { flex: 0 0 auto; scroll-snap-align: start; }
+  .city-days > li { width: 68px; }
+  .legal.city-guide .city-section h2 { font-size: 22px; margin-top: 32px; }
+  .city-deals { grid-template-columns: 1fr; gap: 10px; }
+  .legal.city-guide article li.city-deal { padding: 16px 16px 12px; }
 }

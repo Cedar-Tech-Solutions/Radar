@@ -9,7 +9,7 @@ import ChromeLink from "../../../../ChromeLink";
 import PublicPage from "../../../../PublicPage";
 import { getSiteOrigin, pageMetadata } from "../../../../siteMetadata";
 import { dealPageTitle } from "../../../../deal-meta";
-import { DealList, TopicLinks, cityLabel, itemListJson } from "../../CityGuide";
+import { BrowseLinks, DealList, cityLabel, itemListJson } from "../../CityGuide";
 
 export const dynamic = "force-dynamic";
 
@@ -49,25 +49,47 @@ export default async function CityTopicPage({ params }: { params: Promise<{ loca
   const { city, topic, deals, published } = found;
   const origin = (await getSiteOrigin()).origin;
   const date = lastChecked(deals);
+  const restaurants = restaurantCount(deals);
+  // A weekday page mixes happy hours and food deals, so its cards say which each one is.
+  const mixed = new Set(deals.map((deal) => deal.category)).size > 1;
   return (
-    <PublicPage className="legal city-page">
+    <PublicPage className="legal city-page city-guide">
       <article lang="en">
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: itemListJson(origin, city, `${city.name} ${topic.label}`, deals, slug) }} />
-        <span className="kicker">{cityLabel(city).toUpperCase()}</span>
-        <h1>{city.name} {topic.label}</h1>
-        <p className="lead">
-          {deals.length} {topic.label} at {restaurantCount(deals)} {city.name} restaurants.
-          {date ? ` The most recent check was ${date}.` : ""}
-        </p>
-        <p>
-          Each one shows the days it runs and the date Radar last checked it against the restaurant&rsquo;s own
-          page. Confirm with the restaurant before you go. This is part of the{" "}
-          <ChromeLink href={`/en${cityPath(city)}`}>{city.name} guide</ChromeLink>, or{" "}
-          <ChromeLink href={`/en${cityHomeQuery(city).slice(1)}`}>open {city.name} on the map</ChromeLink> to see what is on right now.
-        </p>
-        <DealList city={city} deals={deals} />
-        <h2>More {city.name} deals</h2>
-        <TopicLinks city={city} topics={published} current={slug} />
+        <header className="city-hero">
+          <nav className="city-crumbs" aria-label="Breadcrumb">
+            <ChromeLink href={`/en${cityPath(city)}`}>{cityLabel(city)} guide</ChromeLink>
+          </nav>
+          <h1>{city.name} {topic.label}</h1>
+          <p className="lead">
+            {deals.length} {topic.label} at {restaurants} {city.name} restaurants, each with the days and hours it runs.
+          </p>
+          <ul className="city-stats" aria-label={`${city.name} ${topic.label} at a glance`}>
+            <li><b>{deals.length}</b> deals</li>
+            <li><b>{restaurants}</b> restaurants</li>
+            {date ? <li>Last checked <b>{date}</b></li> : null}
+          </ul>
+          <div className="city-hero-actions">
+            <ChromeLink href={`/en${cityHomeQuery(city).slice(1)}`} className="city-cta">See what&rsquo;s on right now</ChromeLink>
+            <ChromeLink href={`/en${cityPath(city)}`} className="city-cta-secondary">All {city.name} deals</ChromeLink>
+          </div>
+        </header>
+
+        <section className="city-section" aria-label={`${city.name} ${topic.label}`}>
+          <DealList city={city} deals={deals} showCategory={mixed} />
+        </section>
+
+        <BrowseLinks city={city} topics={published} current={slug} heading={`More ${city.name} deals`} />
+
+        <aside className="city-note">
+          <h2>How Radar checks deals</h2>
+          <p>
+            Each one shows the days it runs and the date Radar last checked it against the restaurant&rsquo;s own
+            page. Confirm with the restaurant before you go. This is part of the{" "}
+            <ChromeLink href={`/en${cityPath(city)}`}>{city.name} guide</ChromeLink>, or{" "}
+            <ChromeLink href={`/en${cityHomeQuery(city).slice(1)}`}>open {city.name} on the map</ChromeLink> to see what is on right now.
+          </p>
+        </aside>
       </article>
     </PublicPage>
   );

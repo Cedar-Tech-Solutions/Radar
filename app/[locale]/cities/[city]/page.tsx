@@ -10,7 +10,7 @@ import ChromeLink from "../../../ChromeLink";
 import PublicPage from "../../../PublicPage";
 import { getSiteOrigin, pageMetadata } from "../../../siteMetadata";
 import { dealPageTitle } from "../../../deal-meta";
-import { CityLinks, DealList, TopicLinks, cityLabel, itemListJson } from "../CityGuide";
+import { BrowseLinks, CityLinks, DealList, cityLabel, itemListJson } from "../CityGuide";
 
 export const dynamic = "force-dynamic";
 
@@ -53,41 +53,64 @@ export default async function CityGuidePage({ params }: { params: Promise<{ loca
   const topics = publishedTopics(deals);
   const origin = (await getSiteOrigin()).origin;
   const happyHours = deals.filter((deal) => deal.category === "Happy hour");
+  const foodDeals = deals.filter((deal) => deal.category !== "Happy hour");
   const date = lastChecked(deals);
   const related = relatedGuides(cities, city, RELATED_GUIDES);
+  const restaurants = restaurantCount(deals);
   return (
-    <PublicPage className="legal city-page">
+    <PublicPage className="legal city-page city-guide">
       <article lang="en">
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: itemListJson(origin, city, `${city.name} deals`, deals) }} />
-        <span className="kicker">{cityLabel(city).toUpperCase()}</span>
-        <h1>{city.name} happy hours and food deals</h1>
-        <p className="lead">
-          {deals.length} deals at {restaurantCount(deals)} {city.name} restaurants: {happyHours.length} happy hours and{" "}
-          {deals.length - happyHours.length} food deals, each with the days and hours it runs.
-          {date ? ` The most recent check was ${date}.` : ""}
-        </p>
-        <p>
-          Every listing on Radar is read off the restaurant&rsquo;s own page and carries the date it was checked,
-          or the date it was listed when nobody has checked it yet. Prices and hours change without notice, so
-          confirm with the restaurant before you go. Want to see only what is running right now?{" "}
-          <ChromeLink href={`/en${cityHomeQuery(city).slice(1)}`}>Open {city.name} on the map</ChromeLink>.
-        </p>
+        <header className="city-hero">
+          <span className="kicker">{cityLabel(city).toUpperCase()}</span>
+          <h1>{city.name} happy hours and food deals</h1>
+          <p className="lead">
+            {deals.length} deals at {restaurants} {city.name} restaurants: {happyHours.length} happy hours and{" "}
+            {foodDeals.length} food deals, each with the days and hours it runs.
+          </p>
+          <ul className="city-stats" aria-label={`${city.name} at a glance`}>
+            <li><b>{deals.length}</b> deals</li>
+            <li><b>{restaurants}</b> restaurants</li>
+            <li><b>{happyHours.length}</b> happy hours</li>
+            {date ? <li>Last checked <b>{date}</b></li> : null}
+          </ul>
+          <div className="city-hero-actions">
+            <ChromeLink href={`/en${cityHomeQuery(city).slice(1)}`} className="city-cta">See what&rsquo;s on right now</ChromeLink>
+            <a href="#all-deals" className="city-cta-secondary">Browse all {deals.length} deals</a>
+          </div>
+        </header>
 
-        {!!topics.length && <>
-          <h2>Browse {city.name} deals by topic</h2>
-          <TopicLinks city={city} topics={topics} />
-        </>}
+        {!!topics.length && <BrowseLinks city={city} topics={topics} heading={`Browse ${city.name} deals`} />}
 
-        <h2>Every {city.name} deal</h2>
-        <DealList city={city} deals={deals} />
+        <div id="all-deals" className="city-all-deals">
+        {!!happyHours.length && <section className="city-section" aria-labelledby="happy-hours">
+          <h2 id="happy-hours">Happy hours <span className="city-section-count">{happyHours.length}</span></h2>
+          <DealList city={city} deals={happyHours} />
+        </section>}
 
-        {related.length > 0 && <>
+        {!!foodDeals.length && <section className="city-section" aria-labelledby="food-deals">
+          <h2 id="food-deals">Food deals <span className="city-section-count">{foodDeals.length}</span></h2>
+          <DealList city={city} deals={foodDeals} />
+        </section>}
+        </div>
+
+        <aside className="city-note">
+          <h2>How Radar checks deals</h2>
+          <p>
+            Every listing on Radar is read off the restaurant&rsquo;s own page and carries the date it was checked,
+            or the date it was listed when nobody has checked it yet. Prices and hours change without notice, so
+            confirm with the restaurant before you go. Want to see only what is running right now?{" "}
+            <ChromeLink href={`/en${cityHomeQuery(city).slice(1)}`}>Open {city.name} on the map</ChromeLink>.
+          </p>
+        </aside>
+
+        {related.length > 0 && <section className="city-section city-related">
           <h2>Nearby city guides</h2>
           <CityLinks cities={related} />
           <p>
             <ChromeLink href="/en/cities">All {cities.length} city guides</ChromeLink>, by province and state.
           </p>
-        </>}
+        </section>}
       </article>
     </PublicPage>
   );
