@@ -4,7 +4,7 @@ import { env } from "cloudflare:workers";
 import { notFound, permanentRedirect } from "next/navigation";
 import { setRequestLocale } from "next-intl/server";
 import { englishOnlyAlternates } from "../../../../alternates";
-import { GUIDES_PATH, cityDeals, cityFallback, cityHomeQuery, cityPath, guideCities, lastChecked, publishedTopics, restaurantCount } from "../../../../city-pages";
+import { GUIDES_PATH, cachedCityDeals, cachedGuideCities, cityFallback, cityHomeQuery, cityPath, lastChecked, publishedTopics, restaurantCount } from "../../../../city-pages";
 import ChromeLink from "../../../../ChromeLink";
 import PublicPage from "../../../../PublicPage";
 import { getSiteOrigin, pageMetadata } from "../../../../siteMetadata";
@@ -15,9 +15,9 @@ export const dynamic = "force-dynamic";
 
 /** The topic's deals, or null when the slugs name no guide, no topic, or one with too little in it to be a page. */
 const resolve = cache(async (citySlug: string, topicSlug: string) => {
-  const city = (await guideCities(env.DB)).find((candidate) => candidate.slug === citySlug);
+  const city = (await cachedGuideCities(env.DB)).find((candidate) => candidate.slug === citySlug);
   if (!city) return null;
-  const published = publishedTopics(await cityDeals(env.DB, city));
+  const published = publishedTopics(await cachedCityDeals(env.DB, city));
   const entry = published.find(({ topic }) => topic.slug === topicSlug);
   return entry ? { ...entry, city, published } : null;
 });

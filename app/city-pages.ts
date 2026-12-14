@@ -320,6 +320,62 @@ export async function guideCities(db: D1Database): Promise<GuideCity[]> {
   return (results || []).map((row) => ({ ...row, slug: citySlug(row.name, row.region) }));
 }
 
+// The guide reads, held for ten minutes per isolate, the way homeListings holds the home page's.
+//
+// Every guide page, every topic and day page under it, and every deal page in a guide city read
+// cityDeals for that city, and the guide pages read guideCities too. Each of those queries walks
+// the whole public catalogue: the predicates that place a deal in a city are an OR across its own
+// branch and the branches it lists, which no index answers, so a read costs about as many rows as
+// there are deals, whichever city it is for. Read afresh on every render, Ottawa's deal pages alone
+// read Ottawa's guide once each, and a deploy - a new cache namespace, so every page in every colo
+// renders again on its next visit - turned a crawl of the site into millions of rows in a morning:
+// on 2026-12-13 the account passed D1's free 5,000,000 rows a day before 3:05 AM Toronto, and D1
+// refused every read until midnight UTC.
+//
+// Held, an isolate reads each city's guide once per TTL however many pages it renders from it. The
+// guides change only when staff check or publish deals, and the pages built from them are already
+// served up to EDGE_CACHE_FRESH_MS old (worker/index.ts), so ten minutes more is not news to a
+// reader. The raw readers stay exported unheld: tests change the catalogue between reads, and a
+// caller that must see a write it just made should call them directly.
+const GUIDE_TTL_MS = 10 * 60_000;
+// A ceiling on the cities held at once, well above the number of guides, so a run of addresses for
+// cities that are not guides cannot grow the map without bound.
+const GUIDE_CITIES_HELD = 500;
+
+interface Held<T> { at: number; db: D1Database; value: Promise<T> }
+
+let heldGuideCities: Held<GuideCity[]> | null = null;
+const heldCityDeals = new Map<string, Held<CityDeal[]>>();
+
+function hold<T>(read: () => Promise<T>, db: D1Database, now: number, drop: (held: Held<T>) => void): Held<T> {
+  const held: Held<T> = { at: now, db, value: read() };
+  // A failed read is not kept: the next render tries again rather than serving the failure for the
+  // whole TTL - which matters most on exactly the day D1 is refusing reads.
+  held.value.catch(() => drop(held));
+  return held;
+}
+
+/** guideCities, held per isolate for GUIDE_TTL_MS. What the pages should call. */
+export function cachedGuideCities(db: D1Database, now = Date.now()): Promise<GuideCity[]> {
+  if (heldGuideCities && heldGuideCities.db === db && now - heldGuideCities.at < GUIDE_TTL_MS) return heldGuideCities.value;
+  heldGuideCities = hold(() => guideCities(db), db, now, (held) => { if (heldGuideCities === held) heldGuideCities = null; });
+  return heldGuideCities.value;
+}
+
+/** cityDeals, held per isolate and city for GUIDE_TTL_MS. What the pages should call. */
+export function cachedCityDeals(db: D1Database, city: CityKey, now = Date.now()): Promise<CityDeal[]> {
+  const key = [city.name, city.region || "", city.country].join("\u0000");
+  const found = heldCityDeals.get(key);
+  if (found && found.db === db && now - found.at < GUIDE_TTL_MS) return found.value;
+  if (!found && heldCityDeals.size >= GUIDE_CITIES_HELD) {
+    for (const [stored, held] of heldCityDeals) if (now - held.at >= GUIDE_TTL_MS) heldCityDeals.delete(stored);
+    if (heldCityDeals.size >= GUIDE_CITIES_HELD) heldCityDeals.delete(heldCityDeals.keys().next().value as string);
+  }
+  const held = hold(() => cityDeals(db, city), db, now, (dropped) => { if (heldCityDeals.get(key) === dropped) heldCityDeals.delete(key); });
+  heldCityDeals.set(key, held);
+  return held.value;
+}
+
 /** The guide a slug names, or undefined when no city with enough in it has that slug. */
 export async function guideCityBySlug(db: D1Database, slug: string): Promise<GuideCity | undefined> {
   return (await guideCities(db)).find((city) => city.slug === slug);

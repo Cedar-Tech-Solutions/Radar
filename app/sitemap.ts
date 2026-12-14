@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 import { appStoreListingUrl } from "./app-release";
-import { GUIDES_PATH, cityDeals, cityPath, guideCities, lastChanged, publishedTopics } from "./city-pages";
+import { GUIDES_PATH, cachedCityDeals, cachedGuideCities, cityPath, lastChanged, publishedTopics } from "./city-pages";
 import { publicDealPredicate } from "./deal-lifecycle";
 import { getSiteOrigin } from "./siteMetadata";
 import { routing } from "../i18n/routing";
@@ -78,8 +78,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // The city guides: the index, each city with enough restaurants in it to be a guide, and each
   // topic with enough in it to be a page (app/city-pages.ts). English only, like the
   // age-suitability page. One read per guide; there are as many guides as cities deep enough to have one.
-  const cities = await guideCities(env.DB);
-  const guides = await Promise.all(cities.map(async (city) => ({ city, deals: await cityDeals(env.DB, city) })));
+  const cities = await cachedGuideCities(env.DB);
+  const guides = await Promise.all(cities.map(async (city) => ({ city, deals: await cachedCityDeals(env.DB, city) })));
   const cityEntries: MetadataRoute.Sitemap = guides.length
     ? [
         englishOnlyEntry(base, GUIDES_PATH, { lastModified: asDate(lastChanged(guides.flatMap(({ deals }) => deals)) ?? null), changeFrequency: "weekly", priority: 0.7 }),

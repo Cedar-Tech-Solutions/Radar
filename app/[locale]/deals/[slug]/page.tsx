@@ -39,7 +39,7 @@ import { CURRENCY, appOnly, displayPromoCode, marketOf, parseRedemption, type Re
 import { regionName } from "../../../region-names";
 import { referencesAlcohol } from "../../../alcohol";
 import { drinkJurisdiction } from "../../../drink-rules";
-import { MIN_CITY_RESTAURANTS, cityDeals, cityGuideOrIndex, cityPath, citySlug, guidePlacement, restaurantCount, type CityKey } from "../../../city-pages";
+import { MIN_CITY_RESTAURANTS, cachedCityDeals, cityGuideOrIndex, cityPath, citySlug, guidePlacement, restaurantCount, type CityKey } from "../../../city-pages";
 
 // The catalog key for each way of redeeming an offer (messages: redemption.*).
 const METHOD_KEY: Record<RedemptionMethod, "methodInStore" | "methodApp" | "methodOnline" | "methodCode"> = {
@@ -662,7 +662,7 @@ export default async function DealPage({params,searchParams}:{params:Promise<{sl
     // this offer. Without them a guide was reached only from the index and the footer, and a deal
     // page - where most readers arriving from search land - led nowhere near it. Read only for a
     // deal that can be in one, and never for a retired one, which a guide never lists.
-    !unavailable && guideCity ? cityDeals(env.DB, guideCity) : null,
+    !unavailable && guideCity ? cachedCityDeals(env.DB, guideCity) : null,
   ]);
   // A postal code in a state this offer does not reach would otherwise render a location section
   // with nothing in it — the reader's own ZIP turning a working page into an empty one. Fall back to

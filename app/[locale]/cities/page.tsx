@@ -4,7 +4,7 @@ import { env } from "cloudflare:workers";
 import { notFound, permanentRedirect } from "next/navigation";
 import { setRequestLocale } from "next-intl/server";
 import { englishOnlyAlternates } from "../../alternates";
-import { GUIDES_PATH, guideCities, unguidedDeals } from "../../city-pages";
+import { GUIDES_PATH, cachedGuideCities, unguidedDeals } from "../../city-pages";
 import ChromeLink from "../../ChromeLink";
 import PublicPage from "../../PublicPage";
 import { getSiteOrigin, pageMetadata } from "../../siteMetadata";
@@ -15,7 +15,7 @@ import OtherDeals from "./OtherDeals";
 
 export const dynamic = "force-dynamic";
 
-const load = cache(() => guideCities(env.DB));
+const load = cache(() => cachedGuideCities(env.DB));
 
 // Every city guide in one place, so each is one link from the footer rather than reachable only
 // from its own deals. English only, like the guides (app/[locale]/cities/[city]).

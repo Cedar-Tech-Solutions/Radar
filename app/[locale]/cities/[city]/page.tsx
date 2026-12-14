@@ -4,7 +4,7 @@ import { env } from "cloudflare:workers";
 import { notFound, permanentRedirect } from "next/navigation";
 import { setRequestLocale } from "next-intl/server";
 import { englishOnlyAlternates } from "../../../alternates";
-import { GUIDES_PATH, cityDeals, cityFallback, cityHomeQuery, cityPath, guideCities, lastChecked, publishedTopics, restaurantCount } from "../../../city-pages";
+import { GUIDES_PATH, cachedCityDeals, cachedGuideCities, cityFallback, cityHomeQuery, cityPath, lastChecked, publishedTopics, restaurantCount } from "../../../city-pages";
 import { relatedGuides } from "../../../city-groups";
 import ChromeLink from "../../../ChromeLink";
 import PublicPage from "../../../PublicPage";
@@ -18,9 +18,9 @@ export const dynamic = "force-dynamic";
 const RELATED_GUIDES = 12;
 
 const load = cache(async (slug: string) => {
-  const cities = await guideCities(env.DB);
+  const cities = await cachedGuideCities(env.DB);
   const city = cities.find((candidate) => candidate.slug === slug);
-  return city ? { city, cities, deals: await cityDeals(env.DB, city) } : null;
+  return city ? { city, cities, deals: await cachedCityDeals(env.DB, city) } : null;
 });
 
 // English only in every locale, the convention the legal pages follow: the deal text is English, so

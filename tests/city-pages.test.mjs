@@ -266,3 +266,40 @@ test("a chain offer homed in another city shows its branches here, never the oth
   entry = (await cityDeals(harness.env.DB, OTTAWA)).find((candidate) => candidate.restaurant === "Faraway Pizza");
   assert.equal(entry.locations, 2, "reads as 2 Ottawa locations");
 });
+
+// The pages read the guides through cachedGuideCities and cachedCityDeals, which hold each read for
+// ten minutes per isolate. Read afresh on every render they cost a scan of the catalogue each, and
+// on 2026-12-13 a morning of renders after a deploy used up D1's free 5,000,000 rows for the day.
+test("the guide reads are held per isolate, and a failed read is not", async () => {
+  const { cachedCityDeals, cachedGuideCities } = await import("../app/city-pages.ts");
+  let reads = 0;
+  let failing = false;
+  const statement = { bind: () => statement, all: async () => { if (failing) throw new Error("D1 refused"); return { results: [] }; } };
+  const counting = { prepare: () => { reads += 1; return statement; } };
+  const t0 = 1_000_000;
+  await cachedCityDeals(counting, OTTAWA, t0);
+  const perRead = reads;
+  assert.ok(perRead > 0);
+  await cachedCityDeals(counting, OTTAWA, t0 + 60_000);
+  assert.equal(reads, perRead, "a second render inside ten minutes reads nothing");
+  await cachedCityDeals(counting, { name: "Calgary", region: "AB", country: "CA" }, t0 + 60_000);
+  assert.equal(reads, perRead * 2, "each city is held on its own");
+  await cachedCityDeals(counting, OTTAWA, t0 + 11 * 60_000);
+  assert.equal(reads, perRead * 3, "past ten minutes it reads again");
+
+  failing = true;
+  await assert.rejects(cachedGuideCities(counting, t0));
+  failing = false;
+  const before = reads;
+  await cachedGuideCities(counting, t0 + 1_000);
+  assert.equal(reads, before + 1, "a failed read is tried again on the next render, not served for ten minutes");
+  await cachedGuideCities(counting, t0 + 2_000);
+  assert.equal(reads, before + 1);
+});
+
+test("the pages read the guides through the held readers", () => {
+  for (const file of ["app/[locale]/cities/page.tsx", "app/[locale]/cities/[city]/page.tsx", "app/[locale]/cities/[city]/[topic]/page.tsx", "app/[locale]/deals/[slug]/page.tsx", "app/sitemap.ts"]) {
+    const source = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+    assert.doesNotMatch(source, /\b(guideCities|cityDeals)\(env\.DB/, `${file} reads a guide afresh on every render`);
+  }
+});
