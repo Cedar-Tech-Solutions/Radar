@@ -810,6 +810,27 @@ html:has(.cookie-notice) { scroll-padding-bottom: 240px; }
 .legal.city-guide article a.city-cta:hover { filter: brightness(1.07); }
 .legal.city-guide article a.city-cta-secondary { border: 1px solid var(--line); color: var(--ink); background: var(--field, #fff); }
 .legal.city-guide article a.city-cta-secondary:hover { border-color: var(--muted); }
+/* Share this guide (app/[locale]/cities/ShareGuide.tsx): the secondary pill, as a button. */
+.legal.city-guide article button.city-share {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 12px 20px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--field, #fff);
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.legal.city-guide article button.city-share:hover { border-color: var(--muted); }
+.legal.city-guide article button.city-share:focus-visible { outline: 2px solid var(--coral-strong); outline-offset: 2px; }
+.city-share-status { font-size: 14px; font-weight: 600; color: var(--muted); }
+.city-share-status:empty { display: none; }
 .city-crumbs { font-size: 14px; }
 .legal.city-guide article .city-crumbs a { color: var(--muted); font-weight: 600; text-decoration: none; }
 .legal.city-guide article .city-crumbs a::before { content: "\2190\00a0"; }
@@ -1013,7 +1034,8 @@ html:has(.cookie-notice) { scroll-padding-bottom: 240px; }
   .legal.city-guide article { padding: 28px 16px 56px; }
   .legal.city-guide h1 { font-size: 34px; letter-spacing: -1px; }
   .legal.city-guide article .city-hero h1 + p { font-size: 16px; }
-  .city-hero-actions > a { flex: 1 1 auto; justify-content: center; }
+  .city-hero-actions > a,
+  .city-hero-actions > button { flex: 1 1 auto; justify-content: center; }
   .city-browse { margin-top: 28px; padding: 16px 0 18px; border-radius: 16px; }
   .legal.city-guide .city-browse h2,
   .legal.city-guide .city-browse h3 { padding: 0 16px; }

@@ -74,18 +74,23 @@ export async function buildSiteMetadata(locale: string = routing.defaultLocale):
  * Every shareable page goes through this so the three always say the same thing. The image and its
  * size are restated for the same reason; relative URLs resolve against the layout's metadataBase.
  */
-export function pageMetadata({ title, description, alternates, imageAlt = "Radar — nearby restaurant deals and happy hours" }: {
+export function pageMetadata({ title, description, alternates, imageAlt = "Radar — nearby restaurant deals and happy hours", image = OG_IMAGE.url }: {
   title: string;
   description: string;
   alternates: { canonical: string; languages?: Record<string, string> };
   /** Translated where the page is; the English-only pages take the English default. */
   imageAlt?: string;
+  /**
+   * A 1200 x 630 card of the page's own, such as a city guide's (cityCardPath). The address is
+   * always given: a card the deploy did not draw is answered with /og.png by the Worker.
+   */
+  image?: string;
 }): Metadata {
   return {
     title,
     description,
     alternates,
-    openGraph: { title, description, type: "website", siteName: "Radar", url: alternates.canonical, images: [{ ...OG_IMAGE, alt: imageAlt }] },
-    twitter: { card: "summary_large_image", title, description, images: [OG_IMAGE.url] },
+    openGraph: { title, description, type: "website", siteName: "Radar", url: alternates.canonical, images: [{ ...OG_IMAGE, url: image, alt: imageAlt }] },
+    twitter: { card: "summary_large_image", title, description, images: [image] },
   };
 }

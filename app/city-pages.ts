@@ -40,6 +40,13 @@ export const MIN_CITY_RESTAURANTS = 5;
 export const GUIDES_PATH = "/cities" as const;
 export const cityPath = (city: Pick<GuideCity, "slug">, topic?: string): `/${string}` => `${GUIDES_PATH}/${city.slug}${topic ? `/${topic}` : ""}`;
 
+/**
+ * A guide page's share card: /og/cities/ottawa-on.png, /og/cities/ottawa-on/happy-hour.png. Drawn at
+ * deploy by scripts/prerender-deals.mjs (scripts/city-og.mjs) from the baked page, the way a deal's
+ * is; a guide that has none yet is answered with /og.png by the Worker.
+ */
+export const cityCardPath = (city: Pick<GuideCity, "slug">, topic?: string): `/og/${string}.png` => `/og${cityPath(city, topic)}.png`;
+
 /** The slug a city's guide lives at: "ottawa-on". */
 export function citySlug(name: string, region: string | null | undefined): string {
   const code = String(region || "").trim().toLowerCase();

@@ -4,12 +4,13 @@ import { env } from "cloudflare:workers";
 import { notFound, permanentRedirect } from "next/navigation";
 import { setRequestLocale } from "next-intl/server";
 import { englishOnlyAlternates } from "../../../../alternates";
-import { GUIDES_PATH, cachedCityDeals, cachedGuideCities, cityFallback, cityHomeQuery, cityPath, lastChecked, publishedTopics, restaurantCount } from "../../../../city-pages";
+import { GUIDES_PATH, cachedCityDeals, cachedGuideCities, cityCardPath, cityFallback, cityHomeQuery, cityPath, lastChecked, publishedTopics, restaurantCount } from "../../../../city-pages";
 import ChromeLink from "../../../../ChromeLink";
 import PublicPage from "../../../../PublicPage";
 import { getSiteOrigin, pageMetadata } from "../../../../siteMetadata";
 import { dealPageTitle } from "../../../../deal-meta";
 import { BrowseLinks, DealList, cityLabel, itemListJson } from "../../CityGuide";
+import ShareGuide from "../../ShareGuide";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +33,8 @@ export async function generateMetadata({ params }: { params: Promise<{ city: str
     title: dealPageTitle(`${cityLabel(city)} ${topic.label}: ${deals.length} listed`),
     description: `${deals.length} ${topic.label} at ${restaurantCount(deals)} ${cityLabel(city)} restaurants, with the days, hours and prices each one runs.${date ? ` Last checked ${date}.` : ""}`,
     alternates: englishOnlyAlternates(cityPath(city, slug)),
+    image: cityCardPath(city, slug),
+    imageAlt: `${cityLabel(city)} ${topic.label} on Radar`,
   });
 }
 
@@ -56,7 +59,7 @@ export default async function CityTopicPage({ params }: { params: Promise<{ loca
     <PublicPage className="legal city-page city-guide">
       <article lang="en">
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: itemListJson(origin, city, `${city.name} ${topic.label}`, deals, slug) }} />
-        <header className="city-hero">
+        <header className="city-hero" data-card-place={cityLabel(city)} data-card-heading={`${city.name} ${topic.label}`}>
           <nav className="city-crumbs" aria-label="Breadcrumb">
             <ChromeLink href={`/en${cityPath(city)}`}>{cityLabel(city)} guide</ChromeLink>
           </nav>
@@ -72,6 +75,7 @@ export default async function CityTopicPage({ params }: { params: Promise<{ loca
           <div className="city-hero-actions">
             <ChromeLink href={`/en${cityHomeQuery(city).slice(1)}`} className="city-cta">See what&rsquo;s on right now</ChromeLink>
             <ChromeLink href={`/en${cityPath(city)}`} className="city-cta-secondary">All {city.name} deals</ChromeLink>
+            <ShareGuide title={`${city.name} ${topic.label}`} path={`/en${cityPath(city, slug)}`} />
           </div>
         </header>
 

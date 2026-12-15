@@ -273,7 +273,7 @@ test("the icons and share images are kept for a day; the files that must be curr
     if (!/^\s/.test(line)) rules.set(current = line.trim(), []);
     else rules.get(current).push(line.trim());
   }
-  for (const path of ["/favicon.ico", "/favicon.svg", "/apple-touch-icon.png", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/og.png", "/og/deals/*"]) {
+  for (const path of ["/favicon.ico", "/favicon.svg", "/apple-touch-icon.png", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/og.png", "/og/deals/*", "/og/cities/*"]) {
     assert.deepEqual(rules.get(path), ["Cache-Control: public, max-age=86400"], path);
   }
   for (const path of ["/sw.js", "/robots.txt", "/sitemap.xml", "/vinext-client-entry-manifest.json"]) {

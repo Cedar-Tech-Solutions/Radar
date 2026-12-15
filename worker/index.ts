@@ -1469,12 +1469,13 @@ const worker = {
       });
     }
 
-    // A deal's share card (scripts/deal-og.mjs), a file the deploy writes, for the same reason every
-    // other file is routed here (run_worker_first): so plain http and www are put right first. The
-    // file is handed back as it is. A card that is not there is a deal published since the last
-    // deploy, or one the generator skipped, and the site's own image stands in for it until the next
-    // deploy rather than a broken preview - short-lived, so the card is picked up once it exists.
-    if (url.pathname.startsWith("/og/deals/") && (request.method === "GET" || request.method === "HEAD")) {
+    // A deal's or a city guide's share card (scripts/deal-og.mjs, scripts/city-og.mjs), a file the
+    // deploy writes, for the same reason every other file is routed here (run_worker_first): so
+    // plain http and www are put right first. The file is handed back as it is. A card that is not
+    // there is a deal or a guide published since the last deploy, or one the generator skipped, and
+    // the site's own image stands in for it until the next deploy rather than a broken preview -
+    // short-lived, so the card is picked up once it exists.
+    if ((url.pathname.startsWith("/og/deals/") || url.pathname.startsWith("/og/cities/")) && (request.method === "GET" || request.method === "HEAD")) {
       const card = env.ASSETS ? await env.ASSETS.fetch(new Request(`${url.origin}${url.pathname}`, { method: request.method })) : null;
       if (card && card.status === 200) return card;
       await card?.body?.cancel();

@@ -16,10 +16,10 @@ import { ImageResponse } from "@vercel/og";
 export const WIDTH = 1200;
 export const HEIGHT = 630;
 
-const INK = "#f7f3e9";
-const MUTED = "#a9a396";
-const CORAL = "#ff6f4a";
-const BACKGROUND = "#0b0b0b";
+export const INK = "#f7f3e9";
+export const MUTED = "#a9a396";
+export const CORAL = "#ff6f4a";
+export const BACKGROUND = "#0b0b0b";
 
 // What Noto Sans Latin draws: Basic Latin, Latin-1 (accents, the cent sign), and the general
 // punctuation block (dashes, curly quotes, bullets). Anything else is removed, not replaced, so a
@@ -49,8 +49,9 @@ function titleSize(title) {
   return 62;
 }
 
-const box = (style, children) => ({ type: "div", props: { style: { display: "flex", ...style }, children } });
-const text = (style, value) => box(style, value);
+/** A flex box, the only layout satori draws. Shared with scripts/city-og.mjs. */
+export const box = (style, children) => ({ type: "div", props: { style: { display: "flex", ...style }, children } });
+export const text = (style, value) => box(style, value);
 
 /**
  * The element satori draws, as a plain object tree (no JSX in a .mjs script).

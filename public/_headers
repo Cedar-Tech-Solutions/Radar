@@ -35,6 +35,8 @@
   Cache-Control: public, max-age=86400
 /og/deals/*
   Cache-Control: public, max-age=86400
+/og/cities/*
+  Cache-Control: public, max-age=86400
 
 # Matching worker/index.ts: nosniff on everything, and the same HSTS policy (a browser ignores it
 # on a plain-http response, so sending it everywhere is harmless).

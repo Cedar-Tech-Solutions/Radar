@@ -492,6 +492,22 @@ test.skip("the city guides render as real pages, and the old Ottawa addresses le
   assert.equal(topic.status, 200);
   assert.match(topic.html.replace(/<!-- -->/g, ""), /<h1>Ottawa happy hours<\/h1>/);
 
+  // Each guide previews as its own card (scripts/city-og.mjs), drawn at deploy from the hero's
+  // data-card-* attributes and the page's ItemList, and has a Share button that sends the canonical
+  // address.
+  assert.equal(metaContent(head(hub.html), "og:image"), "https://radar.cheap/og/cities/ottawa-on.png");
+  assert.equal(metaContent(head(hub.html), "twitter:image"), "https://radar.cheap/og/cities/ottawa-on.png");
+  assert.equal(metaContent(head(topic.html), "og:image"), "https://radar.cheap/og/cities/ottawa-on/happy-hour.png");
+  assert.equal(metaContent(head(index.html), "og:image"), "https://radar.cheap/og.png", "the index keeps the site's own image");
+  const { cityCardData } = await import("../scripts/city-og.mjs");
+  const anyDeal = { get: (slug) => ({ restaurant: slug, title: slug }) };
+  const hubCard = cityCardData(hub.html, anyDeal);
+  assert.equal(hubCard.place, "Ottawa, ON");
+  assert.equal(hubCard.heading, "Ottawa happy hours and food deals");
+  assert.equal(hubCard.deals, graphs.find((node) => node["@type"] === "ItemList").numberOfItems);
+  assert.equal(cityCardData(topic.html, anyDeal).heading, "Ottawa happy hours");
+  for (const html of [hub.html, topic.html]) assert.match(html.replace(/<!-- -->/g, ""), /<button type="button" class="city-cta-secondary city-share"[^>]*>.*Share this guide<\/button>/s);
+
   // Kapuskasing has one restaurant: no guide (real Windsor data now has one), so its address goes to
   // the index. A topic with too little in it is not a page either: it goes to its city's guide. An
   // unknown topic, and a city Radar never had, stay 404 (cityFallback).

@@ -45,6 +45,7 @@
       "/fr/deals/*",
       "/es/deals/*",
       "/og/deals/*",
+      "/og/cities/*",
       "/en/cities",
       "/en/cities/*",
       "/en",

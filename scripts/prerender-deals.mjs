@@ -33,6 +33,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { renderDealImage } from "./deal-og.mjs";
+import { cityCardData, renderCityImage } from "./city-og.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CLIENT_DIR = path.join(ROOT, "dist", "client");
@@ -325,7 +326,7 @@ function cityPathsFromSitemap(xml) {
   return [...paths];
 }
 
-async function bakeCityPages(worker, env, failures, paths) {
+async function bakeCityPages(worker, env, failures, paths, pages = new Map()) {
   let baked = 0;
   for (const pathname of paths) {
     const response = await worker.fetch(
@@ -342,9 +343,46 @@ async function bakeCityPages(worker, env, failures, paths) {
     const outPath = path.join(CLIENT_DIR, `${pathname}.html`);
     mkdirSync(path.dirname(outPath), { recursive: true });
     writeFileSync(outPath, html, "utf8");
+    pages.set(pathname, html);
     baked += 1;
   }
   return baked;
+}
+
+// One share card per city guide and topic page, at dist/client/og/cities/<city>[/<topic>].png
+// (scripts/city-og.mjs, cityCardPath in app/city-pages.ts), drawn from the page just baked so the
+// card and the page never disagree. The index (/en/cities) keeps the site's own image. A card that
+// cannot be drawn leaves its page with /og.png, as a deal's does, up to the same failure limit.
+async function bakeCityCards(db, pages, failures) {
+  const deals = new Map(
+    db.prepare("SELECT COALESCE(slug, id) AS key, restaurant, title, category FROM deals WHERE status = 'live'")
+      .all().map((row) => [row.key, row]),
+  );
+  let drawn = 0;
+  let broken = 0;
+  let wanted = 0;
+  for (const [pathname, html] of pages) {
+    const match = pathname.match(/^\/en(\/cities\/[a-z0-9-]+(?:\/[a-z0-9-]+)?)$/);
+    if (!match) continue;
+    const data = cityCardData(html, deals);
+    if (!data) {
+      failures.push(`no share card data in ${pathname}`);
+      continue;
+    }
+    wanted += 1;
+    const outPath = path.join(CLIENT_DIR, "og", `${match[1].slice(1)}.png`);
+    try {
+      const png = await renderCityImage(data);
+      mkdirSync(path.dirname(outPath), { recursive: true });
+      writeFileSync(outPath, png);
+      drawn += 1;
+    } catch (error) {
+      broken += 1;
+      log(`no share card for ${pathname}: ${error?.message || error}`);
+    }
+  }
+  if (wanted && broken / wanted > CARD_FAILURE_LIMIT) failures.push(`${broken} of ${wanted} city share cards failed to draw`);
+  return drawn;
 }
 
 // The not-found page, once per locale, at dist/client/__baked/404/<locale>.html.
@@ -530,8 +568,11 @@ async function main() {
     staticPages = await bakeStaticPages(worker, env, failures);
     log(`prerendered ${staticPages} of ${STATIC_PAGES.length * LOCALES.length} home, static and sign-in pages`);
     const cityPaths = cityPathsFromSitemap(crawlerFiles["sitemap.xml"]);
-    const cityPages = await bakeCityPages(worker, env, failures, cityPaths);
+    const cityHtml = new Map();
+    const cityPages = await bakeCityPages(worker, env, failures, cityPaths, cityHtml);
     log(`prerendered ${cityPages} of ${cityPaths.length} city guide pages`);
+    const cityCards = await bakeCityCards(db, cityHtml, failures);
+    log(`drew ${cityCards} city guide share cards`);
     const notFoundPages = await bakeNotFoundPages(worker, env, failures);
     log(`prerendered ${notFoundPages} of ${LOCALES.length} not-found pages`);
     const shards = await bakeSnapshotShards(worker, env, db, failures);

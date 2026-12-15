@@ -4,13 +4,14 @@ import { env } from "cloudflare:workers";
 import { notFound, permanentRedirect } from "next/navigation";
 import { setRequestLocale } from "next-intl/server";
 import { englishOnlyAlternates } from "../../../alternates";
-import { GUIDES_PATH, cachedCityDeals, cachedGuideCities, cityFallback, cityHomeQuery, cityPath, lastChecked, publishedTopics, restaurantCount } from "../../../city-pages";
+import { GUIDES_PATH, cachedCityDeals, cachedGuideCities, cityCardPath, cityFallback, cityHomeQuery, cityPath, lastChecked, publishedTopics, restaurantCount } from "../../../city-pages";
 import { relatedGuides } from "../../../city-groups";
 import ChromeLink from "../../../ChromeLink";
 import PublicPage from "../../../PublicPage";
 import { getSiteOrigin, pageMetadata } from "../../../siteMetadata";
 import { dealPageTitle } from "../../../deal-meta";
 import { BrowseLinks, CityLinks, DealList, cityLabel, itemListJson } from "../CityGuide";
+import ShareGuide from "../ShareGuide";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +36,8 @@ export async function generateMetadata({ params }: { params: Promise<{ city: str
     title: dealPageTitle(`${cityLabel(city)} happy hours and food deals`),
     description: `${deals.length} happy hours and daily food deals at ${restaurantCount(deals)} ${cityLabel(city)} restaurants, with the days, hours and prices each one runs.${date ? ` Last checked ${date}.` : ""}`,
     alternates: englishOnlyAlternates(cityPath(city)),
+    image: cityCardPath(city),
+    imageAlt: `${cityLabel(city)} happy hours and food deals on Radar`,
   });
 }
 
@@ -61,7 +64,7 @@ export default async function CityGuidePage({ params }: { params: Promise<{ loca
     <PublicPage className="legal city-page city-guide">
       <article lang="en">
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: itemListJson(origin, city, `${city.name} deals`, deals) }} />
-        <header className="city-hero">
+        <header className="city-hero" data-card-place={cityLabel(city)} data-card-heading={`${city.name} happy hours and food deals`}>
           <span className="kicker">{cityLabel(city).toUpperCase()}</span>
           <h1>{city.name} happy hours and food deals</h1>
           <p className="lead">
@@ -77,6 +80,7 @@ export default async function CityGuidePage({ params }: { params: Promise<{ loca
           <div className="city-hero-actions">
             <ChromeLink href={`/en${cityHomeQuery(city).slice(1)}`} className="city-cta">See what&rsquo;s on right now</ChromeLink>
             <a href="#all-deals" className="city-cta-secondary">Browse all {deals.length} deals</a>
+            <ShareGuide title={`${city.name} happy hours and food deals`} path={`/en${cityPath(city)}`} />
           </div>
         </header>
 
