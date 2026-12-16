@@ -458,6 +458,22 @@ test("sign-in and sign-up are kept out of search, under their own titles", async
   }
 });
 
+test("the link-in-bio page leads with what's on now, then the launch cities' guides, in every locale", async () => {
+  for (const locale of ["en", "fr", "es"]) {
+    const { status, html } = await render(`/${locale}/links`);
+    assert.equal(status, 200, locale);
+    const flat = html.replace(/<!-- -->/g, "");
+    assert.match(head(html), /<meta name="robots" content="noindex, follow"\/>/, `${locale} is kept out of search results`);
+    const links = [...flat.matchAll(/<a [^>]*href="([^"]+)"[^>]*class="links-(?:primary|item)[^"]*"|<a [^>]*class="links-(?:primary|item)[^"]*"[^>]*href="([^"]+)"/g)].map((match) => match[1] || match[2]);
+    assert.equal(links[0], `/${locale}`, "the first link is the deals near the reader");
+    assert.equal(links[1], "/en/cities/ottawa-on", "Ottawa, a launch city, comes first among the guides, in English");
+    for (const page of ["pro", "for-restaurants", "for-creators"]) assert.ok(links.includes(`/${locale}/${page}`), `${locale} links ${page}`);
+  }
+  const english = (await render("/en/links")).html.replace(/<!-- -->/g, "");
+  assert.match(english, /<h1>Restaurant deals and happy hours near you<\/h1>/);
+  assert.match(english, /\d+ deals? at \d+ restaurants?/);
+});
+
 test.skip("the city guides render as real pages, and the old Ottawa addresses lead to them", async () => {
   const index = await render("/en/cities");
   assert.equal(index.status, 200);

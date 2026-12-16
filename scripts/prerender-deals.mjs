@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Prerenders every public deal page to a static file under dist/client, so the Worker can hand it
-// back from the asset binding without rendering anything. The home page, the six static pages and
+// back from the asset binding without rendering anything. The home page, the seven static pages and
 // the two sign-in shells are baked the same way for every locale (STATIC_PAGES), and sitemap.xml and
 // robots.txt too (see bakeCrawlerFiles).
 //
@@ -51,9 +51,10 @@ const LOCALES = ["en", "fr", "es"];
 const SAFE_SLUG = /^[A-Za-z0-9._-]+$/;
 
 // The pages baked for every locale besides the deal pages, as the path under the locale: the home
-// page, the six static pages, and the bare sign-in and sign-up shells - 27 files. None reads anything
-// about its reader, and only the home page reads D1 (its list of recently checked deals and the city
-// guides, app/home-listings.ts), which is the same for everyone and which this bakes from the copy
+// page, the seven static pages, and the bare sign-in and sign-up shells - 30 files. None reads anything
+// about its reader, and only the home page and the link-in-bio page read D1 (the home page's list of
+// recently checked deals and the city guides, app/home-listings.ts; /links' guide list), which is the
+// same for everyone and which this bakes from the copy
 // of production below - so the file is the page every signed-out reader of that address gets,
 // and it was being rendered once per colo per deploy, then again every fifteen minutes, to produce
 // the same bytes. The Worker serves each ahead of its colo cache (BAKED_PAGES in worker/index.ts),
@@ -64,7 +65,7 @@ const SAFE_SLUG = /^[A-Za-z0-9._-]+$/;
 // (VITE_CLERK_PUBLISHABLE_KEY, which the deploy's build step has): without it <SignIn/> has no
 // provider and the page is a 500, which fails this script - as it should, since the deployed page
 // would be broken too.
-const STATIC_PAGES = ["", "/terms", "/privacy", "/support", "/age-suitability", "/for-restaurants", "/for-creators", "/sign-in", "/sign-up"];
+const STATIC_PAGES = ["", "/terms", "/privacy", "/support", "/age-suitability", "/for-restaurants", "/for-creators", "/links", "/sign-in", "/sign-up"];
 
 // The pages whose forms carry the Turnstile widget, rendered with the site key the Worker passes
 // every render (x-turnstile-site-key). A bake made without it would ship a form whose challenge

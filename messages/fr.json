@@ -1416,5 +1416,24 @@
     "dealLastChecked": "Dernière vérification : {date}",
     "dealListed": "Ajoutée le {date}",
     "dealRetired": "Cette offre chez {restaurant} n’est plus disponible."
+  },
+  "links": {
+    "pageTitle": "Liens Radar : offres de restaurants et 5 à 7 près de chez vous",
+    "pageDescription": "Les offres en cours près de vous, les guides par ville, l'application Radar, et comment les restaurants et les créateurs travaillent avec Radar.",
+    "kicker": "RADAR",
+    "heading": "Offres de restaurants et 5 à 7 près de chez vous",
+    "intro": "Chaque offre indique ses jours, ses heures et son prix, et la date où Radar l'a vérifiée sur la page du restaurant.",
+    "nowCta": "Voir ce qui est offert près de moi",
+    "citiesHeading": "Guides par ville",
+    "cityCount": "{deals, plural, one {# offre} other {# offres}} dans {restaurants, plural, one {# restaurant} other {# restaurants}}",
+    "allCities": "Les {count} guides par ville",
+    "moreHeading": "Plus de Radar",
+    "app": "Télécharger l'application iPhone",
+    "pro": "Radar Pro",
+    "proDetail": "Plus de zones, un rayon plus grand et des alertes sur mesure",
+    "restaurants": "Pour les restaurants",
+    "restaurantsDetail": "Envoyez vos offres ou corrigez une fiche, gratuitement",
+    "creators": "Pour les créateurs",
+    "creatorsDetail": "Partagez Radar et touchez une commission"
   }
 }

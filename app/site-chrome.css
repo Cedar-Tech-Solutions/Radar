@@ -1058,3 +1058,49 @@ html:has(.cookie-notice) { scroll-padding-bottom: 240px; }
   .city-deals { grid-template-columns: 1fr; gap: 10px; }
   .legal.city-guide article li.city-deal { padding: 16px 16px 12px; }
 }
+
+/* The link-in-bio page (app/[locale]/links/page.tsx): one narrow column of large tap targets, read on
+   a phone straight out of a social app. */
+.legal.links-page article { max-width: 560px; margin: 0 auto; padding: 40px 20px 64px; }
+.legal.links-page .links-hero { text-align: center; }
+.legal.links-page .links-hero h1 { font-size: 34px; line-height: 1.1; letter-spacing: -0.8px; margin: 8px 0 12px; }
+.legal.links-page article p.links-intro { color: var(--muted); font-size: 16px; line-height: 1.5; margin: 0 0 24px; }
+.legal.links-page article a.links-primary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 14px 22px;
+  border-radius: 999px;
+  background: var(--coral-strong);
+  color: var(--on-coral);
+  font-size: 17px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.legal.links-page article a.links-primary span { flex: 1; }
+.legal.links-page article a.links-primary:hover { filter: brightness(1.07); }
+.legal.links-page .links-section { margin-top: 32px; }
+.legal.links-page .links-section h2 { font-size: 14px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
+.legal.links-page .links-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.legal.links-page .links-list li { margin: 0; padding: 0; }
+.legal.links-page article a.links-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 12px 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--field, #fff);
+  color: var(--ink);
+  text-decoration: none;
+}
+.legal.links-page article a.links-item:hover { border-color: var(--muted); }
+.legal.links-page article a.links-primary:focus-visible,
+.legal.links-page article a.links-item:focus-visible { outline: 2px solid var(--coral-strong); outline-offset: 2px; }
+.legal.links-page .links-item svg:first-child { color: var(--coral-strong); flex: none; }
+.legal.links-page .links-item-text { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.legal.links-page .links-item-text b { font-size: 16px; }
+.legal.links-page .links-item-text small { font-size: 14px; color: var(--muted); }
+.legal.links-page .links-item-quiet { justify-content: space-between; }

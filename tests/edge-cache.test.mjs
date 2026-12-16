@@ -121,7 +121,7 @@ test("only a deal page's return, postal, zip and all make a request personal", (
   }
   assert.deepEqual(
     [...table.keys()].sort(),
-    ["", "age-suitability", "cities", "cities/[city]", "cities/[city]/[topic]", "deals/[slug]", "for-creators", "for-restaurants", "ottawa", "ottawa/[topic]", "privacy", "pro", "sign-in", "sign-up", "support", "terms"],
+    ["", "age-suitability", "cities", "cities/[city]", "cities/[city]/[topic]", "deals/[slug]", "for-creators", "for-restaurants", "links", "ottawa", "ottawa/[topic]", "privacy", "pro", "sign-in", "sign-up", "support", "terms"],
   );
   for (const ignored of ["utm_source", "fbclid", "gclid", "c", "camp", "country", "q", "city", "v", "redirect_url", "suggest"]) {
     for (const [route, read] of table) assert.ok(!read.includes(ignored), `${ignored} is not read by ${route || "home"}'s server render`);

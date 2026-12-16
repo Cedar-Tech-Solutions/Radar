@@ -1416,5 +1416,24 @@
     "dealLastChecked": "Última verificación: {date}",
     "dealListed": "Añadida el {date}",
     "dealRetired": "Esta oferta en {restaurant} ya no está disponible."
+  },
+  "links": {
+    "pageTitle": "Enlaces de Radar: ofertas de restaurantes y happy hours cerca de ti",
+    "pageDescription": "Ofertas disponibles cerca de ti ahora, guías por ciudad, la app de Radar y cómo trabajan con Radar los restaurantes y creadores.",
+    "kicker": "RADAR",
+    "heading": "Ofertas de restaurantes y happy hours cerca de ti",
+    "intro": "Cada oferta muestra sus días, horario y precio, y cuándo Radar la comprobó por última vez en la página del restaurante.",
+    "nowCta": "Ver qué hay cerca de mí ahora",
+    "citiesHeading": "Guías por ciudad",
+    "cityCount": "{deals, plural, one {# oferta} other {# ofertas}} en {restaurants, plural, one {# restaurante} other {# restaurantes}}",
+    "allCities": "Las {count} guías por ciudad",
+    "moreHeading": "Más de Radar",
+    "app": "Descarga la app para iPhone",
+    "pro": "Radar Pro",
+    "proDetail": "Más zonas, un radio mayor y alertas a tu medida",
+    "restaurants": "Para restaurantes",
+    "restaurantsDetail": "Envíanos tus ofertas o corrige una ficha, gratis",
+    "creators": "Para creadores",
+    "creatorsDetail": "Comparte Radar y gana una comisión"
   }
 }

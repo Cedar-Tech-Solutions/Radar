@@ -461,6 +461,8 @@ const SERVER_READ_PARAMS = new Map<string, readonly string[]>([
   ["age-suitability", []],
   ["for-restaurants", []],
   ["for-creators", []],
+  // The link-in-bio page: its bio link arrives tagged (?utm_source=...), read only by the browser.
+  ["links", []],
   ["pro", []],
   ["sign-in", []],
   ["sign-up", []],
@@ -486,17 +488,18 @@ function routeOf(segments: string[]): string | null {
 }
 
 // The pages scripts/prerender-deals.mjs bakes at deploy besides the deal pages, as the path under
-// the locale: the home page, the six static pages and the two sign-in shells, 27 files across the
-// three locales. Each is answered ahead of the colo cache (prerenderedPage) and is listed, exactly,
+// the locale: the home page, the seven static pages (/links among them) and the two sign-in shells,
+// 30 files across the three locales. Each is answered ahead of the colo cache (prerenderedPage) and is listed, exactly,
 // in wrangler.jsonc's run_worker_first, so the Worker - not the asset layer, which would ignore the
 // query string and leave off the locale cookie - is what serves it. tests/prerender.test.mjs keeps
 // this list, the script's and wrangler's in step.
 //
-// Their HTML depends on nothing but the build and the locale: no D1 read, no header beyond the host
+// Their HTML depends on nothing but the build and the locale (and, for the home page and /links, the
+// catalogue as it stood at deploy): no D1 read at request time, no header beyond the host
 // and the Turnstile site key the Worker itself supplies, no cookie for a signed-out reader. Rendered
 // on demand, each still cost one render per colo per deploy, and a stale-while-revalidate render
 // every fifteen minutes after that, to produce the same bytes again.
-const BAKED_PAGES = new Set(["", "/terms", "/privacy", "/support", "/age-suitability", "/for-restaurants", "/for-creators", "/sign-in", "/sign-up"]);
+const BAKED_PAGES = new Set(["", "/terms", "/privacy", "/support", "/age-suitability", "/for-restaurants", "/for-creators", "/links", "/sign-in", "/sign-up"]);
 
 function isBakedPath(pathname: string): boolean {
   const locale = pathname.split("/")[1];
@@ -584,7 +587,7 @@ function signedOutHeaders(headers: Headers): Headers {
 //
 // Not the deal page, which narrows its branches by the reader's saved postal code; not /pro, which
 // reads who is signed in; not the sign-in shells, which mount Clerk themselves.
-const USER_BLIND_ROUTES = new Set(["", "terms", "privacy", "support", "age-suitability", "for-restaurants", "for-creators", "cities", "cities/[city]", "cities/[city]/[topic]", "ottawa", "ottawa/[topic]"]);
+const USER_BLIND_ROUTES = new Set(["", "terms", "privacy", "support", "age-suitability", "for-restaurants", "for-creators", "links", "cities", "cities/[city]", "cities/[city]/[topic]", "ottawa", "ottawa/[topic]"]);
 
 type PageLookup = {
   // The address the baked file and the colo's copy are found under: the request's own path, with
@@ -817,7 +820,7 @@ async function prerenderedPage(request: Request, env: Env, url: URL): Promise<Re
 // catalogue cannot fill, and so do the sign-in pages' own sub-paths. The city guides are the one
 // exception: every guide the catalogue can fill is baked at deploy, so an English guide address
 // with no baked file is not a guide (a city added since the last deploy appears with the next).
-const LOCALE_PAGES = new Set(["age-suitability", "cities", "confirm-email", "dashboard", "deals", "for-creators", "for-restaurants", "launch", "ottawa", "privacy", "pro", "sign-in", "sign-up", "support", "terms", "unsubscribe"]);
+const LOCALE_PAGES = new Set(["age-suitability", "cities", "confirm-email", "dashboard", "deals", "for-creators", "for-restaurants", "launch", "links", "ottawa", "privacy", "pro", "sign-in", "sign-up", "support", "terms", "unsubscribe"]);
 
 /** Whether a locale path has the shape of a page the app routes, as app/[locale] lays them out (tests/worker-pages.test.mjs holds it to the files). */
 function pageShape(segments: string[]): boolean {

@@ -1416,5 +1416,24 @@
     "dealLastChecked": "Last checked {date}",
     "dealListed": "Listed {date}",
     "dealRetired": "This offer at {restaurant} is no longer available."
+  },
+  "links": {
+    "pageTitle": "Radar links: restaurant deals and happy hours near you",
+    "pageDescription": "Deals on near you right now, city guides, the Radar app, and how restaurants and creators work with Radar.",
+    "kicker": "RADAR",
+    "heading": "Restaurant deals and happy hours near you",
+    "intro": "Every deal shows its days, hours and price, and when Radar last checked it against the restaurant's own page.",
+    "nowCta": "See what's on near me now",
+    "citiesHeading": "City guides",
+    "cityCount": "{deals, plural, one {# deal} other {# deals}} at {restaurants, plural, one {# restaurant} other {# restaurants}}",
+    "allCities": "All {count} city guides",
+    "moreHeading": "More from Radar",
+    "app": "Get the iPhone app",
+    "pro": "Radar Pro",
+    "proDetail": "More areas, a bigger radius and custom alerts",
+    "restaurants": "For restaurants",
+    "restaurantsDetail": "Send us your deals or fix a listing, free",
+    "creators": "For creators",
+    "creatorsDetail": "Share Radar and earn a commission"
   }
 }
