@@ -25,10 +25,13 @@ function addDeal(db, id, { status = "live", expires = null, verified = "datetime
 const reminders = (db) => db.prepare("SELECT kind,deal_id,status,resolution FROM staff_reminders ORDER BY deal_id,kind,created_at").all().map((row) => ({ ...row }));
 const open = (db) => reminders(db).filter((r) => r.status === "open").map((r) => `${r.kind}:${r.deal_id}`);
 const D1 = () => harness.env.DB;
-// The daily research migrations seed reminders of their own; each test here starts from none.
+// The daily research migrations seed reminders of their own, and the migrations' real deals carry
+// real end and check dates that drift into the sweep's window as the calendar moves. Each test here
+// starts from no reminders and with only its own deals in view.
 function freshDatabaseWithoutReminders() {
   const db = freshDatabase();
   db.prepare("DELETE FROM staff_reminders").run();
+  db.prepare("UPDATE deals SET deleted_at=CURRENT_TIMESTAMP WHERE deleted_at IS NULL").run();
   return db;
 }
 
