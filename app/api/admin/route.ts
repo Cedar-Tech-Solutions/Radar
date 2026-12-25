@@ -1946,7 +1946,7 @@ async function performAction(current: AppUser, b: AdminActionBody, origin: strin
     auditDetails.previousStatus = s.status;
     auditDetails.submitter = s.user_id ? "account" : "public";
     await env.DB.prepare(
-      "INSERT OR IGNORE INTO deals(id,restaurant,title,category,cuisine,schedule,city,postal_prefix,address,price,emoji,source_url,active,status,verification_status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,'draft','needs_review')",
+      "INSERT OR IGNORE INTO deals(id,restaurant,title,category,cuisine,schedule,city,postal_prefix,address,price,emoji,source_url,active,status,verification_status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,'draft','needs_review',CURRENT_TIMESTAMP)",
     )
       .bind(
         id,

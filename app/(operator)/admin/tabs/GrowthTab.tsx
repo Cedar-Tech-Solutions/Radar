@@ -53,7 +53,8 @@ interface GrowthOverview {
   deals: { deal_id: string; title: string; restaurant: string; city: string | null; status: string; location_scope: string | null; views: number; offers: number }[];
   quiet: {
     id: string; title: string; restaurant: string; city: string | null; location_scope: string | null; verification_status: string | null;
-    created_at: string; region: string | null; country: string | null; last_opened: string | null;
+    // Nullable: the column had no default until drizzle/0196, and a row is never trusted to carry one.
+    created_at: string | null; region: string | null; country: string | null; last_opened: string | null;
   }[];
   visits: {
     daily: { day: string; kind: string; views: number }[];
@@ -410,6 +411,14 @@ const VERIFICATION_LABELS: Record<string, string> = {
   unverified: "Unverified",
 };
 
+// Whether a deal has been up for at least `days`. One with no recorded date is not claimed to be
+// any age, so an age filter leaves it out rather than guessing.
+function isOlderThan(createdAt: string | null, days: number, now: number) {
+  if (!createdAt) return false;
+  const added = new Date(`${createdAt.replace(" ", "T")}Z`).getTime();
+  return Number.isFinite(added) && now - added >= days * 86400000;
+}
+
 function QuietPanel({ overview }: { overview: GrowthOverview }) {
   const { quiet, range } = overview;
   const { now } = useWorkspace();
@@ -424,7 +433,7 @@ function QuietPanel({ overview }: { overview: GrowthOverview }) {
   const rows = quiet.filter((row) => {
     if (geoIsSet(geo) && (row.location_scope || !matchesGeo({ country: row.country, region: row.region, city: row.city }, geo))) return false;
     if (status && (row.verification_status || "unverified") !== status) return false;
-    if (age && now - new Date(`${row.created_at.replace(" ", "T")}Z`).getTime() < age * 86400000) return false;
+    if (age && !isOlderThan(row.created_at, age, now)) return false;
     return true;
   });
   const filtered = geoIsSet(geo) || Boolean(status) || Boolean(age);
@@ -474,7 +483,7 @@ function QuietPanel({ overview }: { overview: GrowthOverview }) {
                       {row.last_opened ? ` · last opened ${row.last_opened.slice(0, 10)}` : " · never opened"}
                     </small>
                   </div>
-                  <time>added {row.created_at.slice(0, 10)}</time>
+                  <time>{row.created_at ? `added ${row.created_at.slice(0, 10)}` : "date added not recorded"}</time>
                   <DealLink id={row.id} label={row.title} />
                 </article>
               ))}

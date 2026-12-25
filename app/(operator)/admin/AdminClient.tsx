@@ -41,6 +41,7 @@ import { AdminWorkspaceContext, type AdminWorkspace } from "./workspace";
 import DealEditor from "./DealEditor";
 import { SidebarResizer, SidebarToggle, useStaffSidebar } from "./StaffSidebar";
 import { StatePanel } from "./ui";
+import TabBoundary from "./TabBoundary";
 import OverviewTab from "./tabs/OverviewTab";
 import DraftsTab from "./tabs/DraftsTab";
 import DealsTab from "./tabs/DealsTab";
@@ -475,25 +476,29 @@ export default function AdminClient({ initialTab }: { initialTab: string }) {
               Ask an owner or admin if you need it. Everything you can open is in the sidebar.
             </StatePanel>
           )}
-          {shown === "overview" && <OverviewTab />}
-          {shown === "drafts" && <DraftsTab />}
-          {(shown === "deals" || shown === "ended") && <DealsTab tab={shown} />}
-          {shown === "suggestions" && <SuggestionsTab />}
-          {shown === "affiliates" && <AffiliatesTab />}
-          {shown === "users" && <UsersTab />}
-          {shown === "restaurants" && <RestaurantsTab />}
-          {shown === "mail" && <MailTab />}
-          {shown === "reports" && <ReportsTab />}
-          {shown === "feedback" && <FeedbackTab />}
-          {shown === "campaigns" && <CampaignsTab />}
-          {shown === "social" && <SocialTab />}
-          {shown === "growth" && <GrowthTab />}
-          {shown === "audit" && <AuditTab />}
-          {shown === "coverage" && <CoverageTab />}
-          {shown === "sponsorships" && <SponsorshipsTab />}
-          {shown === "directory" && <DirectoryTab />}
-          {shown === "admin" && <AdministrationTab />}
-          {shown === "developer" && <DeveloperTab />}
+          {/* One section failing to draw must not take the workspace with it: the boundary keeps
+              the sidebar and every other section usable, and is reset by opening another section. */}
+          <TabBoundary key={shown || "none"} title={tabTitleFor(shown || "overview")}>
+            {shown === "overview" && <OverviewTab />}
+            {shown === "drafts" && <DraftsTab />}
+            {(shown === "deals" || shown === "ended") && <DealsTab tab={shown} />}
+            {shown === "suggestions" && <SuggestionsTab />}
+            {shown === "affiliates" && <AffiliatesTab />}
+            {shown === "users" && <UsersTab />}
+            {shown === "restaurants" && <RestaurantsTab />}
+            {shown === "mail" && <MailTab />}
+            {shown === "reports" && <ReportsTab />}
+            {shown === "feedback" && <FeedbackTab />}
+            {shown === "campaigns" && <CampaignsTab />}
+            {shown === "social" && <SocialTab />}
+            {shown === "growth" && <GrowthTab />}
+            {shown === "audit" && <AuditTab />}
+            {shown === "coverage" && <CoverageTab />}
+            {shown === "sponsorships" && <SponsorshipsTab />}
+            {shown === "directory" && <DirectoryTab />}
+            {shown === "admin" && <AdministrationTab />}
+            {shown === "developer" && <DeveloperTab />}
+          </TabBoundary>
 
           {/* THE STAFF HANDBOOK.
               Filed against permissions rather than gated by them: an article is grouped under

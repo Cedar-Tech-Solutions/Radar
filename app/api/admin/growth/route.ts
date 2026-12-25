@@ -139,7 +139,9 @@ async function readOverview(range: Range) {
     ).bind(current).all<DealPerformanceRow>(),
     // Quiet inventory: deals the public can see (publicDealPredicate, the site's own rule) that
     // nobody opened in the range. Oldest first - a deal up for months with no views says more than
-    // one added yesterday. last_opened says whether it was ever opened at all. Both subqueries use
+    // one added yesterday. created_at is typed nullable: the column itself allows it (drizzle/0196
+    // dates every insert, but nothing here depends on that). last_opened says whether it was ever
+    // opened at all. Both subqueries use
     // the (entity_id,type) index, one deal at a time, over a catalog of a few hundred live deals.
     env.DB.prepare(
       `SELECT d.id,d.title,d.restaurant,d.city,d.location_scope,d.verification_status,d.created_at,l.region,COALESCE(l.country,r.country) country,
@@ -361,7 +363,7 @@ interface QuietRow {
   city: string | null;
   location_scope: string | null;
   verification_status: string | null;
-  created_at: string;
+  created_at: string | null;
   region: string | null;
   country: string | null;
   last_opened: string | null;
