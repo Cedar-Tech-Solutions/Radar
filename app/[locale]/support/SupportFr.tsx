@@ -212,9 +212,12 @@ export default function SupportFr() {
 
       <h2 id="data">8. Vos données et la suppression de votre compte</h2>
       <p>
-        <strong>Télécharger une copie.</strong> La section <strong>Compte et confidentialité</strong>{" "}
-        de votre tableau de bord comporte un lien de téléchargement qui vous remet, sous forme de
-        fichier, tout ce qui est conservé en lien avec votre compte.
+        <strong>Obtenir une copie.</strong> Pour protéger votre compte, une copie de tout ce qui
+        est conservé en lien avec celui-ci est envoyée sur demande seulement. Écrivez à{" "}
+        <a href="mailto:support@cedartechsolutions.ca?subject=Demande%20relative%20%C3%A0%20la%20vie%20priv%C3%A9e">
+          support@cedartechsolutions.ca
+        </a>{" "}
+        à partir de l’adresse associée au compte et nous l’enverrons à cette adresse dans les 30 jours.
       </p>
       <p>
         <strong>Supprimer le compte.</strong> Écrivez à{" "}
@@ -222,7 +225,10 @@ export default function SupportFr() {
           support@cedartechsolutions.ca
         </a>{" "}
         à partir de l’adresse associée au compte, ou utilisez le lien de suppression dans{" "}
-        <strong>Compte et confidentialité</strong>. La suppression du compte efface votre profil,
+        <strong>Compte et confidentialité</strong>. Le compte est fermé immédiatement, et ses
+        renseignements sont conservés pendant 14 jours, puis supprimés définitivement. Si vous
+        changez d’avis, écrivez-nous pendant ces 14 jours et nous le rouvrirons. La suppression du
+        compte efface votre profil,
         vos offres enregistrées, vos zones suivies, vos paramètres d’alerte, votre historique de
         consentement aux courriels et votre historique d’envois. Quelques dossiers lui survivent
         sous une forme réduite, pour les raisons et les durées énoncées dans la{" "}

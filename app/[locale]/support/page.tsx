@@ -26,7 +26,7 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
 // and whether the answers here match what the product actually does.
 //
 // So every claim below is one the code backs up: the dashboard sections named are the ones in
-// app/[locale]/dashboard/sections.ts, the download link is the route in app/api/user/export, the
+// app/[locale]/dashboard/sections.ts, a copy of the data is asked for by email (staff make the file), the
 // deletion address is the one the dashboard's own link uses, and the two billing paths are the two
 // that exist — Stripe on the web, Apple's own subscription screen for a purchase made in the iOS
 // app. Apple will not let us cancel that one on someone's behalf, and saying otherwise sends
@@ -247,8 +247,12 @@ export default async function Support({ params }: { params: Promise<{ locale: st
 
         <h2 id="data">8. Your data and deleting your account</h2>
         <p>
-          <strong>Download a copy.</strong> <strong>Account</strong> in your dashboard has a
-          download link that returns everything held against your account as a file.
+          <strong>Get a copy.</strong> To protect your account, a copy of everything held against it
+          is sent only on request. Write to{" "}
+          <a href="mailto:support@cedartechsolutions.ca?subject=Privacy%20request">
+            support@cedartechsolutions.ca
+          </a>{" "}
+          from the address on the account and we will send it to that address within 30 days.
         </p>
         <p>
           <strong>Delete the account.</strong> Write to{" "}
@@ -256,7 +260,9 @@ export default async function Support({ params }: { params: Promise<{ locale: st
             support@cedartechsolutions.ca
           </a>{" "}
           from the address on the account, or use the deletion link in <strong>Account</strong>.
-          Deleting the account removes your profile, saved deals, tracked areas, alert settings,
+          The account is closed right away, and its information is kept for 14 days and then
+          permanently deleted. If you change your mind, write to us within those 14 days and we
+          will reopen it. Deleting the account removes your profile, saved deals, tracked areas, alert settings,
           email consent history and delivery history. A few records outlive it in a reduced form, for
           the reasons and periods set out in the{" "}
           <ChromeLink href={`/${locale}/privacy#retention`}>Privacy Policy</ChromeLink>: an address that

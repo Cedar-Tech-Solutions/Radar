@@ -75,12 +75,14 @@ const PROVIDERS = [
 
 // How long each kind of record is kept, one row per category, so Quebec's Law 25 and PIPEDA's
 // "retain only as long as necessary" are answered with a period rather than a shrug. Every row is
-// a promise the code keeps: app/account-deletion.ts deletes or detaches the account's rows,
+// a promise the code keeps: app/account-purge.ts deletes or detaches the account's rows 14 days
+// after app/account-deletion.ts closes the account,
 // email_suppressions is keyed by address and deliberately survives it, and the hourly cron in
 // worker/index.ts sweeps rate-limit rows a day after their window closes. A row that changes here
-// changes in PrivacyFr.tsx and, if it is a deletion rule, in account-deletion.ts.
+// changes in PrivacyFr.tsx and, if it is a deletion rule, in account-purge.ts.
 const RETENTION = [
   ["Account and profile", "While your account is open. Deleted when you delete the account."],
+  ["A deleted account", "Closed the moment you delete it: nobody can sign in, and nothing is sent to you or shown to anyone. Its information is then kept, unused, for 14 days, so that a deletion made by mistake or by someone else can be undone if you write to us, and is permanently deleted after that. Wherever this table says “deleted with the account”, it means at the end of those 14 days."],
   ["Favorites, tracked areas, hidden restaurants, alert settings", "Until you remove them, or delete the account."],
   ["App push tokens", "Until you turn notifications off, sign out or delete the account. A token the platform reports as invalid is deleted 30 days later."],
   ["Email consent history and delivery history", "While your account is open, so you can see what was sent and we can show you agreed to it. Deleted with the account."],
@@ -501,8 +503,12 @@ export default async function Privacy({ params }: { params: Promise<{ locale: st
         <h2 id="rights">13. Your rights and choices</h2>
         <p>
           <strong>In the product.</strong> You can update your profile and alert preferences, add or
-          remove tracked areas, remove favorites, change or cancel your subscription, download a
-          copy of your account data, delete your account, and sign out — all from your dashboard.
+          remove tracked areas, remove favorites, change or cancel your subscription, delete your
+          account, and sign out — all from your dashboard. Deleting your account closes it
+          immediately; its information is kept for 14 days and then permanently deleted, as set out in{" "}
+          <a href="#retention">How long we keep information</a>. To protect your account, we do not
+          offer a download of your personal information in the product: a copy is provided on
+          request, as described next.
         </p>
         <p>
           <strong>On request.</strong> Depending on where you live, you may have the right to access
@@ -521,8 +527,10 @@ export default async function Privacy({ params }: { params: Promise<{ locale: st
           from the address on your account, with &ldquo;privacy request&rdquo; in the subject line. We
           answer within 30 days (45 days for the US state rights in{" "}
           <a href="#us-states">section 14</a>), and may need to verify your identity first, usually by
-          replying from the address on your account. Some records outlive an account in the reduced
-          form set out in <a href="#retention">How long we keep information</a>.
+          replying from the address on your account. A copy of your information is sent only to the
+          address on your account, in a structured, commonly used format, and free of charge. Some
+          records outlive an account in the reduced form set out in{" "}
+          <a href="#retention">How long we keep information</a>.
         </p>
         <p>
           If you are not satisfied with our response you may complain to your privacy regulator: in

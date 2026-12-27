@@ -3,11 +3,11 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { freshDatabase, harness } from "./route-harness.mjs";
 
-// The daily retention sweep (app/retention.ts) and the parts of account deletion that reach rows
+// The daily retention sweep (app/retention.ts) and the parts of the account purge that reach rows
 // keyed by something other than user_id, run against a database built from the real migrations.
 
 const { isRetentionHour, sweepRetention, RETENTION_HOUR_UTC } = await import("../app/retention.ts");
-const { deleteAccount } = await import("../app/account-deletion.ts");
+const { purgeAccountRows } = await import("../app/account-purge.ts");
 
 const count = (db, sql, ...args) => db.prepare(sql).get(...args).n;
 
@@ -65,8 +65,7 @@ test("deleting an account also removes its waitlist signups and its provider eve
   event.run("e2", "d2", "p2");
   db.prepare("INSERT INTO email_suppressions(email,reason) VALUES('person@example.test','unsubscribe')").run();
 
-  const failure = await deleteAccount({ userId: "u1", email: "person@example.test" });
-  assert.equal(failure, null);
+  await purgeAccountRows(harness.env.DB, "u1");
   assert.deepEqual(db.prepare("SELECT id FROM email_leads").all().map((r) => r.id), ["l3"]);
   assert.deepEqual(db.prepare("SELECT id FROM email_events").all().map((r) => r.id), ["e2"]);
   assert.equal(count(db, "SELECT COUNT(*) n FROM users WHERE id='u1'"), 0);

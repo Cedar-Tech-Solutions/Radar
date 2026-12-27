@@ -234,6 +234,7 @@
       "CONFIRM_REQUIRED": "Type DELETE to confirm.",
       "SUBSCRIPTION_CANCEL_FAILED": "Your subscription could not be canceled, so nothing was deleted. Try again in a moment.",
       "IDENTITY_DELETE_FAILED": "Your sign-in could not be removed, so nothing was deleted. Try again in a moment.",
+      "DELETION_FAILED": "Your account could not be deleted. Try again in a moment.",
       "UNKNOWN_ACTION": "That action is not supported. Reload the page and try again.",
       "NO_SUBSCRIPTION": "There is no subscription on this account yet.",
       "NOT_PAUSED": "That subscription is not paused.",
@@ -689,12 +690,12 @@
         "graphite": "Graphite"
       },
       "accentLocked": "{name}, included with Radar Pro",
-      "downloadData": "Download my data",
+      "downloadData": "Request a copy by email",
       "privacyPolicy": "Privacy Policy",
       "termsOfService": "Terms of Service",
       "deleteAccount": "Delete account",
       "deleteTitle": "Delete your account",
-      "deleteBody": "This can't be undone. Your saved deals and restaurants, the areas you track and their alerts, your email settings and consent record, and your profile are deleted, and you can no longer sign in. Deals themselves stay on Radar.",
+      "deleteBody": "Your account is closed right away: you are signed out everywhere and alerts stop. We keep its information for 14 days and then delete it permanently: your saved deals and restaurants, the areas you track and their alerts, your email settings and consent record, and your profile. To keep your account, email us within those 14 days. Deals themselves stay on Radar.",
       "deleteSubscription": "If you subscribed to Radar Pro on the web, it is canceled for you first. If you subscribed through the App Store, cancel it there yourself: deleting your account does not stop an App Store subscription.",
       "deleteConfirmLabel": "Type DELETE to confirm",
       "deleteConfirm": "Delete my account",
@@ -705,6 +706,8 @@
       "requestDeletion": "Request account deletion",
       "deletionEmailSubject": "Radar account deletion request",
       "deletionEmailBody": "Please delete my Radar account and the data attached to it. The email address on the account is {email}.",
+      "dataRequestEmailSubject": "Radar privacy request: copy of my data",
+      "dataRequestEmailBody": "Please send me a copy of the personal information Radar holds about me. The email address on my account is {email}.",
       "signOut": "Sign out",
       "manageProviders": "Manage how you sign in.",
       "proBadge": "Pro",
@@ -887,7 +890,7 @@
       "kicker": "YOUR DATA",
       "heading": "Privacy & data",
       "downloadTitle": "A copy of your data",
-      "downloadBody": "Your profile, saved deals, tracked areas, alert settings, consent record and delivery history, as one file.",
+      "downloadBody": "To protect your account, a copy of the information we hold about you is sent only on request. Email us from the address on your account and we will answer within 30 days.",
       "locationTitle": "Your location",
       "locationBody": "Radar keeps the postal or ZIP codes of your {count, plural, =0 {tracked areas (none yet)} one {# tracked area} other {# tracked areas}}. Your device's precise location is used for one search and never stored.",
       "locationCta": "Manage areas",
@@ -897,7 +900,7 @@
       "emailStop": "Stop alert emails",
       "emailManage": "Deal alerts",
       "emailStopped": "Alert emails stopped. You will not receive any more roundups.",
-      "deleteNote": "Permanently deletes your account and the data attached to it."
+      "deleteNote": "Closes your account now. Its data is kept for 14 days, then deleted permanently."
     }
   },
   "home": {

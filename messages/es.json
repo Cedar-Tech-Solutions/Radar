@@ -234,6 +234,7 @@
       "CONFIRM_REQUIRED": "Escribe DELETE para confirmar.",
       "SUBSCRIPTION_CANCEL_FAILED": "No se pudo cancelar tu suscripción, así que no se borró nada. Inténtalo de nuevo en un momento.",
       "IDENTITY_DELETE_FAILED": "No se pudo eliminar tu inicio de sesión, así que no se borró nada. Inténtalo de nuevo en un momento.",
+      "DELETION_FAILED": "No se pudo eliminar tu cuenta. Inténtalo de nuevo en un momento.",
       "UNKNOWN_ACTION": "Esa acción no es compatible. Recarga la página e inténtalo de nuevo.",
       "NO_SUBSCRIPTION": "Esta cuenta todavía no tiene una suscripción.",
       "NOT_PAUSED": "Esa suscripción no está en pausa.",
@@ -689,12 +690,12 @@
         "graphite": "Grafito"
       },
       "accentLocked": "{name}, incluido con Radar Pro",
-      "downloadData": "Descargar mis datos",
+      "downloadData": "Pedir una copia por correo",
       "privacyPolicy": "Política de privacidad",
       "termsOfService": "Términos de servicio",
       "deleteAccount": "Eliminar cuenta",
       "deleteTitle": "Eliminar tu cuenta",
-      "deleteBody": "Esto no se puede deshacer. Se eliminan tus ofertas y restaurantes guardados, las zonas que sigues y sus alertas, tu configuración de correo y registro de consentimiento, y tu perfil, y ya no podrás iniciar sesión. Las ofertas siguen en Radar.",
+      "deleteBody": "Tu cuenta se cierra de inmediato: se cierra tu sesión en todas partes y las alertas se detienen. Conservamos su información durante 14 días y después la eliminamos para siempre: tus ofertas y restaurantes guardados, las zonas que sigues y sus alertas, tu configuración de correo y registro de consentimiento, y tu perfil. Para conservar tu cuenta, escríbenos dentro de esos 14 días. Las ofertas siguen en Radar.",
       "deleteSubscription": "Si te suscribiste a Radar Pro en la web, se cancela por ti primero. Si te suscribiste en la App Store, cancélala tú mismo allí: eliminar tu cuenta no detiene una suscripción de la App Store.",
       "deleteConfirmLabel": "Escribe DELETE para confirmar",
       "deleteConfirm": "Eliminar mi cuenta",
@@ -705,6 +706,8 @@
       "requestDeletion": "Solicitar eliminación de la cuenta",
       "deletionEmailSubject": "Solicitud de eliminación de cuenta de Radar",
       "deletionEmailBody": "Solicito la eliminación de mi cuenta de Radar y de los datos asociados a ella. La dirección de correo electrónico de la cuenta es {email}.",
+      "dataRequestEmailSubject": "Solicitud de privacidad de Radar: copia de mis datos",
+      "dataRequestEmailBody": "Solicito una copia de la información personal que Radar tiene sobre mí. La dirección de correo electrónico de mi cuenta es {email}.",
       "signOut": "Cerrar sesión",
       "manageProviders": "Gestiona cómo inicias sesión.",
       "proBadge": "Pro",
@@ -887,7 +890,7 @@
       "kicker": "TUS DATOS",
       "heading": "Privacidad y datos",
       "downloadTitle": "Una copia de tus datos",
-      "downloadBody": "Tu perfil, ofertas guardadas, zonas seguidas, ajustes de alertas, registro de consentimiento e historial de envíos, en un solo archivo.",
+      "downloadBody": "Para proteger tu cuenta, la copia de la información que tenemos sobre ti se envía solo a pedido. Escríbenos desde la dirección de tu cuenta y responderemos en un plazo de 30 días.",
       "locationTitle": "Tu ubicación",
       "locationBody": "Radar guarda los códigos postales o ZIP de tus {count, plural, =0 {zonas seguidas (ninguna todavía)} one {# zona seguida} other {# zonas seguidas}}. La ubicación precisa de tu dispositivo se usa para una sola búsqueda y nunca se guarda.",
       "locationCta": "Gestionar zonas",
@@ -897,7 +900,7 @@
       "emailStop": "Detener los correos de alertas",
       "emailManage": "Alertas de ofertas",
       "emailStopped": "Correos de alertas detenidos. No recibirás más resúmenes.",
-      "deleteNote": "Elimina para siempre tu cuenta y los datos vinculados a ella."
+      "deleteNote": "Cierra tu cuenta ahora. Sus datos se conservan 14 días y después se eliminan para siempre."
     }
   },
   "home": {

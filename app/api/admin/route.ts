@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { canAdminister, getAppUser, hasPermission, isProtectedOwner, type AppUser, type Permission } from "../../auth";
 import { apiError, cleanText, normalizedPostal, readJson, requireSameOrigin, validHttpUrl, validPostal } from "../../api-utils";
 import { buildCreatorDecisionEmail, escapeHtml, pilotGatesOpen, pilotReadiness, sendEmail, signEmailAction } from "../../email";
+import { restoreAccount } from "../../account-restore";
 import { ACTION_PERMISSIONS, ALL_PERMISSIONS, ALL_ROLES, ASSIGNABLE_ROLES, FIXED_PERMISSION_ROLES, formatRole, isWorkspaceRole, needsOwnerApproval, roleMayHold } from "../../permissions";
 import { canonicalCity, fallbackForPostal, geocodePostal } from "../../geocode";
 import { resolvePlan } from "../../apple-entitlement";
@@ -946,7 +947,7 @@ export async function GET(request: Request) {
     // permission: a custom role can be granted manage_users, and the whole point of hiding an
     // account is that holding that permission is not by itself enough to see it.
     gated(canManageUsers || canManageEmail, () => db.prepare(
-      `SELECT id,email,name,role,status,hidden,home_postal,alerts_enabled,alert_days,alert_time,language,timezone,country,distance_unit,plan,plan_status,created_at,referred_by FROM users${isAdminPlus ? "" : " WHERE hidden=0"} ORDER BY created_at DESC LIMIT 500`,
+      `SELECT id,email,name,role,status,hidden,home_postal,alerts_enabled,alert_days,alert_time,language,timezone,country,distance_unit,plan,plan_status,created_at,referred_by,deletion_requested_at FROM users${isAdminPlus ? "" : " WHERE hidden=0"} ORDER BY created_at DESC LIMIT 500`,
     ).all()),
     // Open and reviewing first, so a pile of resolved items can never push live work past the
     // limit. The deal title is for feedback sent from a deal's page; the resolver's name is who to
@@ -2059,6 +2060,17 @@ async function performAction(current: AppUser, b: AdminActionBody, origin: strin
     auditDetails.targetEmail = targetUser.email;
     auditDetails.hidden = Boolean(hidden);
     await env.DB.prepare("UPDATE users SET hidden=? WHERE id=?").bind(hidden, b.id).run();
+  } else if (b.action === "restore_account") {
+    // Undoing "Delete account" during its 14 days (app/account-deletion.ts). The person cannot do
+    // this themselves - the sign-in is blocked from the moment they ask - so it reaches staff as an
+    // email from the address on the account, and the reason recorded here is that request.
+    targetType = "user";
+    if (!cleanText(b.reason,500)) return apiError(422,"RESTORE_REASON_REQUIRED","Record the request this restores the account for.",{reason:"Required"});
+    const targetUser = await env.DB.prepare("SELECT email,hidden FROM users WHERE id=?").bind(b.id).first<{ email: string; hidden: number }>();
+    if (!targetUser || (targetUser.hidden && current.role !== "owner" && current.role !== "admin")) return apiError(404,"USER_NOT_FOUND","That account could not be found.");
+    const failure = await restoreAccount(String(b.id));
+    if (failure) return apiError(failure.code === "USER_NOT_FOUND" ? 404 : failure.code === "NOT_PENDING_DELETION" ? 409 : 502,failure.code,failure.message);
+    auditDetails.targetEmail = targetUser.email;
   } else if (b.action === "referral_correction") {
     // Correcting the referral on an account: the one way a referral code changes after it is set.
     //

@@ -300,8 +300,10 @@ function escapeHtml(value: string) {
   return String(value).replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[character]!);
 }
 
-interface Notice {
+export interface Notice {
   locale: EmailLocale;
+  /** The line under the wordmark. Billing's own unless the notice is about something else. */
+  kicker?: string;
   subject: string;
   title: string;
   greeting: string;
@@ -312,8 +314,8 @@ interface Notice {
 }
 
 /** The same frame as the payment-failed notice in app/email.ts, so billing mail reads as one set. */
-function render(notice: Notice) {
-  const copy = COPY[notice.locale];
+export function render(notice: Notice) {
+  const copy = { kicker: notice.kicker ?? COPY[notice.locale].kicker };
   const facts = notice.facts?.length
     ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f7f3e9;border-radius:12px;margin:0 0 20px">
 ${notice.facts.map(([label, value]) => `      <tr><td style="font-family:Karla,Arial,sans-serif;font-size:14px;color:#5d675f;padding:10px 18px">${escapeHtml(label)}</td><td style="font-family:Karla,Arial,sans-serif;font-size:14px;color:#17261e;font-weight:700;padding:10px 18px;text-align:right">${escapeHtml(value)}</td></tr>`).join("\n")}

@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { getAppUser, isPro } from "../../auth";
-import { deleteAccount } from "../../account-deletion";
+import { DELETION_GRACE_DAYS, requestAccountDeletion } from "../../account-deletion";
 import { apiError, cleanText, normalizedPostal, rateLimit, readJson, requireSameOrigin, validPostal } from "../../api-utils";
 import { buildDigestEmail, canDeliverTo, SAMPLE_DIGEST_DEALS, sendEmail, signEmailAction, signUnsubscribe } from "../../email";
 import { ACCENTS, isAccentKey } from "../../theme-accents";
@@ -413,13 +413,14 @@ export async function POST(request: Request) {
     await env.DB.prepare("DELETE FROM excluded_restaurants WHERE user_id=? AND restaurant_id=?").bind(user.userId,restaurantId).run();
   } else if (body.action === "delete_account") {
     // App Review 5.1.1(v) requires this to be doable in the app. The typed confirmation is not
-    // ceremony: this is the one action here that cannot be undone by repeating it, and it is
-    // reachable by anything holding a session token, so it should not be one malformed client
-    // away from firing.
+    // ceremony: it closes the account on the spot and ends every session, and it is reachable by
+    // anything holding a session token, so it should not be one malformed client away from firing.
     if (body.confirm !== "DELETE") return apiError(422,"CONFIRM_REQUIRED","Type DELETE to confirm.",{confirm:"Required"});
-    const failure = await deleteAccount(user);
+    const { failure,purgeAt } = await requestAccountDeletion(user);
     if (failure) return apiError(502,failure.code,failure.message);
-    return Response.json({ ok:true,deleted:true });
+    // `deleted` is what app builds already installed read. The account is closed now; its rows
+    // are erased at purgeAt (app/account-purge.ts).
+    return Response.json({ ok:true,deleted:true,purgeAt:purgeAt.toISOString(),graceDays:DELETION_GRACE_DAYS });
   } else return apiError(400,"UNKNOWN_ACTION","That account action is not supported.");
   return Response.json({ ok:true });
 }

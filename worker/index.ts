@@ -6,6 +6,7 @@ import { expireDealsStatement } from "../app/deal-lifecycle";
 import { MATURE_COMMISSIONS_SQL, holdCutoffModifier } from "../app/affiliate-program";
 import { sweepStaffReminders } from "../app/staff-reminders";
 import { isRetentionHour, sweepRetention } from "../app/retention";
+import { purgeDueAccounts } from "../app/account-purge";
 import { CHANGED_DEAL_PAGES_SQL, type ChangedDealRow, dealPageUrls, indexNowEnabled, submitToIndexNow } from "../app/indexnow";
 import {
   RENDER_DEADLINE_MS,
@@ -38,6 +39,8 @@ interface Env {
   ASSETS: Fetcher;
   DB: D1Database;
   PHOTOS: R2Bucket;
+  /** Secret. Read here only to remove the sign-in of an account whose deletion has come due. */
+  CLERK_SECRET_KEY?: string;
   EMAIL_JOB_SECRET?: string;
   BILLING_JOB_SECRET?: string;
   TRANSLATE_JOB_SECRET?: string;
@@ -836,7 +839,7 @@ function pageShape(segments: string[]): boolean {
 
 // The API routes, by path (app/api/**/route.ts); tests/worker-pages.test.mjs holds this list to the
 // files. The two with a parameter are matched by shape.
-const API_ROUTES = new Set(["/api/admin", "/api/admin/audit", "/api/admin/campaigns", "/api/admin/export", "/api/admin/growth", "/api/admin/handbook", "/api/admin/photo-upload", "/api/affiliate", "/api/creator", "/api/creator-applications", "/api/creator-picks", "/api/deals", "/api/deals/click", "/api/deals/feedback", "/api/email/capture", "/api/email/confirm", "/api/email/unsubscribe", "/api/email/webhooks/resend", "/api/feedback", "/api/iap/apple", "/api/iap/apple/notifications", "/api/jobs/billing", "/api/jobs/digests", "/api/jobs/geocode", "/api/jobs/launch-email", "/api/jobs/translate", "/api/pageview", "/api/portal", "/api/portal/photo-upload", "/api/referral-code", "/api/reports", "/api/restaurant-photo", "/api/session", "/api/stripe/checkout", "/api/stripe/portal", "/api/stripe/retention", "/api/stripe/webhook", "/api/suggestions", "/api/track", "/api/user", "/api/user/contributions", "/api/user/devices", "/api/user/export", "/api/user/history/export"]);
+const API_ROUTES = new Set(["/api/admin", "/api/admin/account-export", "/api/admin/audit", "/api/admin/campaigns", "/api/admin/export", "/api/admin/growth", "/api/admin/handbook", "/api/admin/photo-upload", "/api/affiliate", "/api/creator", "/api/creator-applications", "/api/creator-picks", "/api/deals", "/api/deals/click", "/api/deals/feedback", "/api/email/capture", "/api/email/confirm", "/api/email/unsubscribe", "/api/email/webhooks/resend", "/api/feedback", "/api/iap/apple", "/api/iap/apple/notifications", "/api/jobs/billing", "/api/jobs/digests", "/api/jobs/geocode", "/api/jobs/launch-email", "/api/jobs/translate", "/api/pageview", "/api/portal", "/api/portal/photo-upload", "/api/referral-code", "/api/reports", "/api/restaurant-photo", "/api/session", "/api/stripe/checkout", "/api/stripe/portal", "/api/stripe/retention", "/api/stripe/webhook", "/api/suggestions", "/api/track", "/api/user", "/api/user/contributions", "/api/user/devices", "/api/user/history/export"]);
 
 function isApiRoute(pathname: string): boolean {
   return API_ROUTES.has(pathname) || /^\/api\/deals\/[^/]+$/.test(pathname) || /^\/api\/photo\/.+/.test(pathname);
@@ -1727,6 +1730,21 @@ const worker = {
       } catch (cause) {
         await recordCronFailure(env, "retention_sweep_failed", "sweep-retention", failureDetails(cause));
       }
+    }
+
+    // Accounts whose 14 days after "Delete account" have run out (app/account-purge.ts): the
+    // sign-in is removed and the rows erased. Every hour rather than on the daily tick, so a
+    // deletion is never a day later than promised. The audit row carries counts and no account.
+    try {
+      const { purged, failed } = await purgeDueAccounts(env.DB, env.CLERK_SECRET_KEY);
+      if (purged) {
+        await env.DB.prepare(
+          "INSERT INTO audit_log(actor_id,actor_role,action,target_type,target_id,details) VALUES('system:cron','system','accounts_purged','personal_data','bulk',?)",
+        ).bind(JSON.stringify({ count: purged })).run();
+      }
+      if (failed) await recordCronFailure(env, "account_purge_failed", "purge-accounts", { failed });
+    } catch (cause) {
+      await recordCronFailure(env, "account_purge_failed", "purge-accounts", failureDetails(cause));
     }
 
     // Staff reminders to renew or confirm deals (app/staff-reminders.ts): cleared every hour once the

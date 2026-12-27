@@ -234,6 +234,7 @@
       "CONFIRM_REQUIRED": "Tapez DELETE pour confirmer.",
       "SUBSCRIPTION_CANCEL_FAILED": "Votre abonnement n’a pas pu être annulé, donc rien n’a été effacé. Réessayez dans un instant.",
       "IDENTITY_DELETE_FAILED": "Votre connexion n’a pas pu être supprimée, donc rien n’a été effacé. Réessayez dans un instant.",
+      "DELETION_FAILED": "Votre compte n’a pas pu être supprimé. Réessayez dans un instant.",
       "UNKNOWN_ACTION": "Cette action n’est pas prise en charge. Rechargez la page et réessayez.",
       "NO_SUBSCRIPTION": "Ce compte n’a pas encore d’abonnement.",
       "NOT_PAUSED": "Cet abonnement n’est pas en pause.",
@@ -689,12 +690,12 @@
         "graphite": "Graphite"
       },
       "accentLocked": "{name}, inclus avec Radar Pro",
-      "downloadData": "Télécharger mes données",
+      "downloadData": "Demander une copie par courriel",
       "privacyPolicy": "Politique de confidentialité",
       "termsOfService": "Conditions d’utilisation",
       "deleteAccount": "Supprimer le compte",
       "deleteTitle": "Supprimer votre compte",
-      "deleteBody": "Cette action est irréversible. Vos offres et restaurants enregistrés, les zones suivies et leurs alertes, vos paramètres de courriel et votre registre de consentement, ainsi que votre profil sont supprimés, et vous ne pourrez plus vous connecter. Les offres restent sur Radar.",
+      "deleteBody": "Votre compte est fermé immédiatement : vous êtes déconnecté partout et les alertes cessent. Nous conservons ses renseignements pendant 14 jours, puis nous les supprimons définitivement : vos offres et restaurants enregistrés, les zones suivies et leurs alertes, vos paramètres de courriel et votre registre de consentement, ainsi que votre profil. Pour conserver votre compte, écrivez-nous pendant ces 14 jours. Les offres restent sur Radar.",
       "deleteSubscription": "Si vous êtes abonné à Radar Pro sur le Web, l'abonnement est d'abord annulé pour vous. Si vous vous êtes abonné par l'App Store, annulez-le vous-même : supprimer votre compte n'arrête pas un abonnement App Store.",
       "deleteConfirmLabel": "Tapez DELETE pour confirmer",
       "deleteConfirm": "Supprimer mon compte",
@@ -705,6 +706,8 @@
       "requestDeletion": "Demander la suppression du compte",
       "deletionEmailSubject": "Demande de suppression de compte Radar",
       "deletionEmailBody": "Je demande la suppression de mon compte Radar et des données qui y sont associées. L’adresse courriel du compte est {email}.",
+      "dataRequestEmailSubject": "Demande relative à la vie privée Radar : copie de mes données",
+      "dataRequestEmailBody": "Je demande une copie des renseignements personnels que Radar détient à mon sujet. L’adresse courriel de mon compte est {email}.",
       "signOut": "Se déconnecter",
       "manageProviders": "Gérez votre façon de vous connecter.",
       "proBadge": "Pro",
@@ -887,7 +890,7 @@
       "kicker": "VOS DONNÉES",
       "heading": "Confidentialité et données",
       "downloadTitle": "Une copie de vos données",
-      "downloadBody": "Votre profil, vos offres enregistrées, vos secteurs suivis, vos réglages d’alertes, votre consentement et votre historique d’envois, dans un seul fichier.",
+      "downloadBody": "Pour protéger votre compte, une copie des renseignements que nous détenons à votre sujet est envoyée sur demande seulement. Écrivez-nous à partir de l’adresse de votre compte et nous répondrons dans les 30 jours.",
       "locationTitle": "Votre emplacement",
       "locationBody": "Radar conserve les codes postaux ou ZIP de vos {count, plural, =0 {secteurs suivis (aucun pour l’instant)} one {# secteur suivi} other {# secteurs suivis}}. L’emplacement précis de votre appareil sert à une seule recherche et n’est jamais conservé.",
       "locationCta": "Gérer les secteurs",
@@ -897,7 +900,7 @@
       "emailStop": "Arrêter les courriels d’alertes",
       "emailManage": "Alertes d’offres",
       "emailStopped": "Courriels d’alertes arrêtés. Vous ne recevrez plus de résumés.",
-      "deleteNote": "Supprime définitivement votre compte et les données qui y sont liées."
+      "deleteNote": "Ferme votre compte maintenant. Ses données sont conservées 14 jours, puis supprimées définitivement."
     }
   },
   "home": {

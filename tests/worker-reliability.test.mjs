@@ -401,6 +401,8 @@ test("a failing cron step is recorded and the steps after it still run", async (
           if (sql.includes("INSERT INTO audit_log")) audit.push(statement.args);
           return { meta: { changes: 0 } };
         },
+        // The account purge asks which accounts are due; none are.
+        all: async () => ({ results: [] }),
       };
       return statement;
     },

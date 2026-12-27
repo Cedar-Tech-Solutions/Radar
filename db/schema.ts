@@ -355,6 +355,9 @@ export const users = sqliteTable("users", {
   alertTime: text("alert_time").notNull().default("08:00"),
   alertsEnabled: integer("alerts_enabled").notNull().default(0),
   status: text("status").notNull().default("active"),
+  // When the person asked for the account to be deleted (drizzle/0198). Set with status
+  // 'pending_deletion'; the rows are erased 14 days later (app/account-purge.ts).
+  deletionRequestedAt: text("deletion_requested_at"),
   // Keeps an account out of the admin user list for everyone except owners and admins. Not a
   // security boundary — a hidden account behaves exactly like any other, and anyone who can read
   // the database still sees it. It exists so a staff or test account does not have to sit in the

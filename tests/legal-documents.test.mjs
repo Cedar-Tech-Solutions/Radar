@@ -62,7 +62,7 @@ test("the privacy policy names a Privacy Officer by title, with a contact", asyn
 });
 
 test("the retention table agrees with what account deletion actually does", async () => {
-  const deletion = code(await read("../app/account-deletion.ts"));
+  const deletion = code(await read("../app/account-purge.ts"));
   const personal = deletion.match(/PERSONAL_TABLES = \[([\s\S]*?)\] as const/)[1];
   const anonymised = deletion.match(/ANONYMISED_TABLES = \[([\s\S]*?)\] as const/)[1];
   const privacy = code(await read("../app/[locale]/privacy/page.tsx"));
@@ -81,6 +81,14 @@ test("the retention table agrees with what account deletion actually does", asyn
   const worker = code(await read("../worker/index.ts"));
   assert.match(worker, /DELETE FROM rate_limits WHERE window_start < \?"\)\s*\.bind\(new Date\(Date\.now\(\) - 86_400_000\)/);
   assert.match(retention, /Deleted automatically within a day after the limit window closes/);
+  // "Deleted with the account" means 14 days after the request, and both languages say the number
+  // the code uses.
+  const days = deletion.match(/DELETION_GRACE_DAYS = (\d+)/)[1];
+  assert.match(retention, new RegExp(`"A deleted account", "[^"]*for ${days} days[^"]*permanently deleted`));
+  const french = code(await read("../app/[locale]/privacy/PrivacyFr.tsx")).match(/const RETENTION = \[([\s\S]*?)\] as const;/)[1];
+  assert.match(french, new RegExp(`"Un compte supprimé", "[^"]*pendant ${days} jours[^"]*supprimés définitivement`));
+  // And nothing still promises a download the product no longer has.
+  assert.doesNotMatch(privacy, /download a\s+copy of your account data/);
 });
 
 test("creator referral cookies honour Global Privacy Control", async () => {

@@ -104,6 +104,12 @@ owner or admin role. A developer can therefore export deals and restaurants; the
 the owner's. Every export writes an `export_data` row to `audit_log` with the dataset, the filters
 and the row count. There is no export built in the browser any more.
 
+One person's copy of their own data, made to answer a privacy request they sent by email, is the
+same kind of thing and is gated the same way: `POST /api/admin/account-export` needs `export_data`
+**and** `manage_users`, takes a written reason, and writes a `privacy_request_export` row. Readers
+have no download of their own. Reopening an account inside the 14 days after its owner deleted it
+(`restore_account`) needs `manage_users` and a reason.
+
 ### Operator switches
 
 `setting` (needs `manage_users`) flips a switch in `app_settings` without a deploy. Everything

@@ -95,6 +95,7 @@ const PROVIDERS = [
 
 const RETENTION = [
   ["Compte et profil", "Tant que votre compte est ouvert. Supprimés lorsque vous supprimez le compte."],
+  ["Un compte supprimé", "Fermé dès que vous le supprimez : personne ne peut s’y connecter, et rien ne vous est envoyé ni n’est montré à qui que ce soit. Ses renseignements sont ensuite conservés, sans être utilisés, pendant 14 jours, afin qu’une suppression faite par erreur ou par quelqu’un d’autre puisse être annulée si vous nous écrivez, puis ils sont supprimés définitivement. Partout où ce tableau indique « supprimés avec le compte », cela signifie à la fin de ces 14 jours."],
   ["Favoris, zones suivies, restaurants masqués, paramètres d’alerte", "Jusqu’à ce que vous les supprimiez ou que vous supprimiez le compte."],
   ["Jetons push de l’application", "Jusqu’à ce que vous désactiviez les notifications, que vous vous déconnectiez ou que vous supprimiez le compte. Un jeton que la plateforme signale comme invalide est supprimé 30 jours plus tard."],
   ["Historique de consentement aux courriels et historique d’envois", "Tant que votre compte est ouvert, afin que vous puissiez voir ce qui a été envoyé et que nous puissions démontrer que vous y avez consenti. Supprimés avec le compte."],
@@ -551,8 +552,12 @@ export default function PrivacyFr() {
       <p>
         <strong>Dans le produit.</strong> Vous pouvez mettre à jour votre profil et vos préférences
         d’alerte, ajouter ou supprimer des zones suivies, retirer des favoris, modifier ou annuler
-        votre abonnement, télécharger une copie des données de votre compte, supprimer votre compte
-        et vous déconnecter — le tout à partir de votre tableau de bord.
+        votre abonnement, supprimer votre compte et vous déconnecter — le tout à partir de votre
+        tableau de bord. La suppression de votre compte le ferme immédiatement; ses renseignements
+        sont conservés pendant 14 jours, puis supprimés définitivement, comme l’indique la section{" "}
+        <a href="#retention">Durée de conservation des renseignements</a>. Pour protéger votre compte,
+        nous n’offrons pas le téléchargement de vos renseignements personnels dans le produit : une
+        copie est fournie sur demande, comme décrit ci-dessous.
       </p>
       <p>
         <strong>Sur demande.</strong> Selon l’endroit où vous habitez, vous pouvez avoir le droit
@@ -578,7 +583,9 @@ export default function PrivacyFr() {
         prévus par les lois des États américains décrits à la{" "}
         <a href="#us-states">section 14</a>), et nous pourrions devoir d’abord vérifier votre
         identité, habituellement en vous demandant de répondre à partir de l’adresse associée à votre
-        compte. Certains dossiers survivent à un compte sous la forme réduite décrite à la section{" "}
+        compte. Une copie de vos renseignements est envoyée uniquement à l’adresse associée à votre
+        compte, dans un format technologique structuré et couramment utilisé, et sans frais.
+        Certains dossiers survivent à un compte sous la forme réduite décrite à la section{" "}
         <a href="#retention">Durée de conservation des renseignements</a>.
       </p>
       <p>

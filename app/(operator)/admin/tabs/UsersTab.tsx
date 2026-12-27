@@ -2,11 +2,13 @@
 import { useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
+  Download,
   Eye,
   EyeOff,
   Link2,
   Megaphone,
   Pencil,
+  RotateCcw,
   ShieldCheck,
   Store,
   X,
@@ -24,6 +26,7 @@ import {
   type Role,
   ROLE_DESCRIPTIONS,
 } from "../../../permissions";
+import { DELETION_GRACE_DAYS } from "../../../account-purge";
 import { isProUser, setsEqual, sqlDate } from "../format";
 import type { AdminActionPayload, AdminUser } from "../types";
 import { countryName, PanelHeader, StatePanel } from "../ui";
@@ -64,7 +67,7 @@ const initials = (u: AdminUser) => (displayName(u) || "?").trim().charAt(0).toUp
 const day = (value: string | null | undefined) => (value ? sqlDate(value).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "Not recorded");
 
 export default function UsersTab() {
-  const { data, busy, action, isOwner, isAdminPlus, canManageUsers, canManageFinance, openTab, now } = useWorkspace();
+  const { data, busy, action, isOwner, isAdminPlus, canManageUsers, canManageFinance, canExport, openTab, now } = useWorkspace();
   const { listQueryFor, setListQueryFor, pageFor, setPageFor } = useListScope();
   const [userRoleFilter, setUserRoleFilter] = useTabState("users.roleFilter", ALL),
     [planFilter, setPlanFilter] = useTabState("users.planFilter", ALL),
@@ -84,7 +87,35 @@ export default function UsersTab() {
     [roleReason, setRoleReason] = useState(""),
     [referralDialog, setReferralDialog] = useState<AdminUser | null>(null),
     [referralHandle, setReferralHandle] = useState(""),
-    [referralReason, setReferralReason] = useState("");
+    [referralReason, setReferralReason] = useState(""),
+    // A privacy request being answered: reopening an account inside its 14 days, or making the
+    // person's copy of their data. Both arrive by email and both are recorded with a reason.
+    [privacyDialog, setPrivacyDialog] = useState<{ user: AdminUser; kind: "restore" | "copy" } | null>(null),
+    [privacyReason, setPrivacyReason] = useState(""),
+    [privacyError, setPrivacyError] = useState(""),
+    [privacyWorking, setPrivacyWorking] = useState(false);
+  async function downloadAccountCopy(user: AdminUser, reason: string) {
+    setPrivacyWorking(true); setPrivacyError("");
+    try {
+      const response = await fetch("/api/admin/account-export", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: user.id, reason }) });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null) as { error?: { message?: string } } | null;
+        throw new Error(body?.error?.message || "The copy could not be made.");
+      }
+      const name = /filename="([^"]+)"/.exec(response.headers.get("content-disposition") || "")?.[1] || "radar-account-data.json";
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = name;
+      link.click();
+      URL.revokeObjectURL(url);
+      setPrivacyDialog(null);
+    } catch (cause) {
+      setPrivacyError(cause instanceof Error ? cause.message : "The copy could not be made.");
+    } finally {
+      setPrivacyWorking(false);
+    }
+  }
   const ownerAction = useOwnerApprovalAction();
   const allUsers = useMemo(() => data?.users || [], [data?.users]);
   const options = useMemo(() => {
@@ -270,6 +301,9 @@ export default function UsersTab() {
                 <dl className="sw-facts">
                   <div><dt>Plan</dt><dd>{formatRole(u.plan || "free")}{u.plan_status ? ` · ${formatRole(u.plan_status)}` : ""}{isProUser(u) && <span className="role-badge pro-badge">PRO</span>}</dd></div>
                   <div><dt>Account status</dt><dd>{formatRole(u.status || "active")}</dd></div>
+                  {u.status === "pending_deletion" && (
+                    <div><dt>Deletion</dt><dd>{u.deletion_requested_at ? `Asked for on ${day(u.deletion_requested_at)}. Erased permanently on ${sqlDate(u.deletion_requested_at).getTime() ? new Date(sqlDate(u.deletion_requested_at).getTime() + DELETION_GRACE_DAYS * DAY_MS).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "a date not recorded"}.` : "Asked for; the date was not recorded."} The account is closed and cannot sign in.</dd></div>
+                  )}
                   <div><dt>Country</dt><dd>{u.country ? countryName(u.country.toUpperCase()) : "Not set"}</dd></div>
                   <div><dt>Postal / ZIP</dt><dd>{u.home_postal || "Not set"}</dd></div>
                   <div><dt>Language</dt><dd>{u.language ? LANGUAGE_NAMES[u.language] || u.language : "Not set"}</dd></div>
@@ -347,6 +381,25 @@ export default function UsersTab() {
                       onClick={() => { setReferralDialog(u); setReferralHandle(u.referred_by || ""); setReferralReason(""); }}
                     >
                       <Link2 /> Correct referral<span className="sr-only"> for {displayName(u)}</span>
+                    </button>
+                  )}
+                  {u.status === "pending_deletion" && (
+                    <button
+                      type="button"
+                      disabled={busy === `restore_account-${u.id}`}
+                      title="Reopen this account. Only on a written request from the address on the account."
+                      onClick={() => { setPrivacyDialog({ user: u, kind: "restore" }); setPrivacyReason(""); setPrivacyError(""); }}
+                    >
+                      <RotateCcw /> Restore account<span className="sr-only"> {displayName(u)}</span>
+                    </button>
+                  )}
+                  {canExport && (
+                    <button
+                      type="button"
+                      title="Make this person's copy of their data, to answer a privacy request they sent by email."
+                      onClick={() => { setPrivacyDialog({ user: u, kind: "copy" }); setPrivacyReason(""); setPrivacyError(""); }}
+                    >
+                      <Download /> Data copy<span className="sr-only"> for {displayName(u)}</span>
                     </button>
                   )}
                   {canSetUserVisibility && (
@@ -437,6 +490,51 @@ export default function UsersTab() {
           </div>
         );
       })()}
+      {privacyDialog && (
+        // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- backdrop click-to-dismiss is a mouse convenience; the close button below is the keyboard-accessible dismissal
+        <div className="overlay" onMouseDown={() => setPrivacyDialog(null)}>
+          {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- only stops backdrop clicks from closing when they originate inside the dialog */}
+          <section className="modal confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="privacy-request-title" onMouseDown={(event) => event.stopPropagation()}>
+            <DialogFocus onClose={() => setPrivacyDialog(null)} />
+            <button className="close" aria-label="Close" onClick={() => setPrivacyDialog(null)}><X /></button>
+            <span className="kicker">PRIVACY REQUEST</span>
+            <h2 id="privacy-request-title">{privacyDialog.kind === "restore" ? "Restore" : "Data copy for"} {privacyDialog.user.name || privacyDialog.user.email}</h2>
+            {privacyDialog.kind === "restore" ? (
+              <p>
+                This reopens an account its owner deleted, while its {DELETION_GRACE_DAYS} days are still running. Do it only when
+                the request came from <b>{privacyDialog.user.email}</b>. The sign-in works again straight away. A subscription the
+                deletion canceled stays canceled, and a creator link stays paused until you turn it back on.
+              </p>
+            ) : (
+              <p>
+                This makes the file of everything Radar holds about this account. People can only ask for it by email, so
+                check the request came from <b>{privacyDialog.user.email}</b>, send the file only to that address, and
+                delete your own copy once it is sent. Every copy is recorded in the audit log with your reason.
+              </p>
+            )}
+            <label className="typed-confirmation">
+              The request this answers
+              <textarea value={privacyReason} onChange={(event) => setPrivacyReason(event.target.value)} maxLength={500} placeholder="Email from the account address on 27 December asking for…" />
+            </label>
+            <p className="field-error" role="alert">{privacyError}</p>
+            <div className="editor-actions">
+              <button onClick={() => setPrivacyDialog(null)}>Cancel</button>
+              <button
+                className="primary"
+                disabled={!privacyReason.trim() || privacyWorking || busy === `restore_account-${privacyDialog.user.id}`}
+                onClick={async () => {
+                  const { user, kind } = privacyDialog, reason = privacyReason.trim();
+                  if (kind === "copy") { await downloadAccountCopy(user, reason); return; }
+                  setPrivacyDialog(null);
+                  await action({ action: "restore_account", id: user.id, reason });
+                }}
+              >
+                {privacyDialog.kind === "restore" ? "Restore account" : privacyWorking ? "Making the copy…" : "Download the copy"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
       {referralDialog && (() => {
         const handle = referralHandle.trim().toLowerCase().replace(/^@/, "");
         const valid = !handle || /^[a-z0-9][a-z0-9-]{1,31}$/.test(handle);

@@ -143,6 +143,8 @@ export const ACTION_PERMISSIONS: Record<string, Permission> = {
   user: "manage_users",
   // Also role-gated to owner/admin inside the handler — see docs/ROLES.md.
   user_visibility: "manage_users",
+  // Reopening an account inside the 14 days after its owner deleted it, on their written request.
+  restore_account: "manage_users",
   creator_profile: "manage_users",
   // The affiliate program is money first: approving an applicant sets the rate they are paid at.
   // It sits with the other finance decisions rather than with account management, so the

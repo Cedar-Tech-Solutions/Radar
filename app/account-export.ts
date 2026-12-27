@@ -1,11 +1,12 @@
 import { env } from "cloudflare:workers";
 
-// "Download my data": everything Radar holds about the signed-in person, in one JSON file.
+// A person's copy of their data: everything Radar holds about one account, in one JSON file.
 //
 // PIPEDA principle 4.9 and Quebec's Law 25 (s. 27, and the portability right in force since
 // 2024) give a person the right to the personal information an organization holds about them.
-// The export is how Radar answers that without a support ticket, so it has to be complete: a
-// table that is left out is a quiet "no" to a request nobody gets to see.
+// The request comes by email and staff make the file to answer it (app/api/admin/account-export);
+// nothing in the dashboard or the app serves it. It has to be complete: a table that is left out
+// is a quiet "no" to a request nobody gets to see.
 //
 // Every table with a user_id column is read here. tests/account-export.test.mjs checks that
 // against the migrations, the same way tests/account-deletion.test.mjs checks the deletion list,
@@ -32,7 +33,7 @@ export async function buildAccountExport(userId: string) {
   const profile = await env.DB.prepare(
     `SELECT id,email,name,role,status,home_postal,language,timezone,country,distance_unit,hide_chains,theme,accent_color,
        alert_days,alert_time,alerts_enabled,plan,plan_status,past_due_since,paused_until,trial_used,winback_sent_at,
-       referred_by,referred_campaign,created_at
+       referred_by,referred_campaign,deletion_requested_at,created_at
      FROM users WHERE id=?`,
   ).bind(userId).first<Row>();
   if (!profile) return null;
