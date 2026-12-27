@@ -6,6 +6,7 @@ import { getTranslations, setRequestLocale } from "next-intl/server";
 import ClientMessages from "../../../i18n/ClientMessages";
 import CreatorApplication from "./CreatorApplication";
 import PublicPage from "../../PublicPage";
+import PageHeader from "../../templates/PageHeader";
 
 export async function generateMetadata({params}:{params:Promise<{locale:string}>}):Promise<Metadata> {
   const {locale} = await params;
@@ -24,11 +25,7 @@ export default async function ForCreators({params}:{params:Promise<{locale:strin
   // CreatorApplication's messages; see i18n/client-messages.ts.
   return (
     <ClientMessages namespaces={["creatorApplication", "apiErrors"]}><PublicPage className="restaurant-page">
-      <header>
-        <span className="kicker">{t("kicker")}</span>
-        <h1>{t("heading")}</h1>
-        <p>{t("intro")}</p>
-      </header>
+      <PageHeader kicker={t("kicker")} title={t("heading")} lead={t("intro")} />
       <section className="restaurant-process">
         <article><b>01</b><h2>{t("step1Title")}</h2><p>{t("step1Body")}</p></article>
         <article><b>02</b><h2>{t("step2Title")}</h2><p>{t("step2Body")}</p></article>

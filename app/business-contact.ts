@@ -7,3 +7,8 @@ export const SUPPORT_PHONE = {
   display: "+1 613-265-4041",
   tel: "+16132654041",
 } as const;
+
+// The one address Radar publishes for everything: questions, corrections, privacy and data
+// requests, billing. Pages reach it through <SupportEmail/> (app/templates/SupportEmail.tsx), so a
+// new address is a one-line change here and no page can drift to a different one.
+export const SUPPORT_EMAIL = "support@cedartechsolutions.ca";

@@ -12,6 +12,7 @@ import { dealPageTitle } from "../../deal-meta";
 import { guidesIndexJson } from "./CityGuide";
 import CityFinder from "./CityFinder";
 import OtherDeals from "./OtherDeals";
+import PageHeader from "../../templates/PageHeader";
 
 export const dynamic = "force-dynamic";
 
@@ -42,12 +43,14 @@ export default async function CityGuides({ params }: { params: Promise<{ locale:
     <PublicPage className="legal city-page city-index">
       <article lang="en">
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: guidesIndexJson(origin, cities) }} />
-        <span className="kicker">CITY GUIDES</span>
-        <h1>Happy hours and food deals by city</h1>
-        <p className="lead">
-          {cities.length} city guides, by province and state. Each lists every deal in its city with the days and
-          hours it runs, and the date it was last checked against the restaurant&rsquo;s own page.
-        </p>
+        <PageHeader
+          kicker="CITY GUIDES"
+          title="Happy hours and food deals by city"
+          lead={<>
+            {cities.length} city guides, by province and state. Each lists every deal in its city with the days and
+            hours it runs, and the date it was last checked against the restaurant&rsquo;s own page.
+          </>}
+        />
         <CityFinder cities={cities} />
         <p>
           Not seeing your city? <ChromeLink href="/en">Search any city or postal code</ChromeLink> on the map, or{" "}

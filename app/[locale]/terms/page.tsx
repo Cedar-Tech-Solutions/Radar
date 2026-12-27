@@ -8,6 +8,8 @@ import LegalToc from "../LegalToc";
 import TermsFr, { TERMS_FR_META } from "./TermsFr";
 import { TERMS_LAST_UPDATED, legalDate } from "../legal-meta";
 import { SUPPORT_PHONE } from "../../business-contact";
+import PageHeader from "../../templates/PageHeader";
+import SupportEmail from "../../templates/SupportEmail";
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
   const { locale } = await params;
@@ -68,13 +70,15 @@ export default async function Terms({ params }: { params: Promise<{ locale: stri
     <PublicPage className="legal">
       {/* English under the Spanish <html lang> too; see the same note on the privacy page. */}
       <article lang="en">
-        <span className="kicker">LAST UPDATED {legalDate(TERMS_LAST_UPDATED, "en")}</span>
-        <h1>Terms of Service</h1>
-        <p className="lead">
-          These terms govern your use of Radar. By browsing deals, creating an account, submitting
-          information, or subscribing to Radar Pro, you agree to them. If you do not agree, do not
-          use the service.
-        </p>
+        <PageHeader
+          kicker={<>LAST UPDATED {legalDate(TERMS_LAST_UPDATED, "en")}</>}
+          title="Terms of Service"
+          lead={<>
+            These terms govern your use of Radar. By browsing deals, creating an account, submitting
+            information, or subscribing to Radar Pro, you agree to them. If you do not agree, do not
+            use the service.
+          </>}
+        />
 
         <LegalToc sections={SECTIONS} />
 
@@ -94,7 +98,7 @@ export default async function Terms({ params }: { params: Promise<{ locale: stri
         <p>
           &ldquo;Radar&rdquo;, &ldquo;we&rdquo;, and &ldquo;us&rdquo; mean 1000928808 Ontario Corp.,
           carrying on business as Cedar Tech Solutions, an Ontario corporation reachable at{" "}
-          <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a> or by phone
+          <SupportEmail /> or by phone
           at <a href={`tel:${SUPPORT_PHONE.tel}`}>{SUPPORT_PHONE.display}</a>.
           &ldquo;You&rdquo; means the person using the service. Radar is published at radar.cheap. Our{" "}
           <ChromeLink href={`/${locale}/privacy`}>Privacy Policy</ChromeLink> is incorporated into these terms by reference.
@@ -195,7 +199,7 @@ export default async function Terms({ params }: { params: Promise<{ locale: stri
           yearly plan within 15 days after it renews, we refund that renewal in full; (b) if you
           cancel within 14 days after the first charge at a new, higher price, we refund the
           difference for the unused time; and (c) wherever else the law requires a refund. If you believe you were charged in error on the website, write to{" "}
-          <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a> and we will
+          <SupportEmail /> and we will
           review it. Refunds for App Store purchases are handled by Apple under its own policies.
         </p>
         <p>
@@ -247,7 +251,7 @@ export default async function Terms({ params }: { params: Promise<{ locale: stri
           granted. If you use the portal on behalf of a business, you confirm you are authorized to
           act for that business and you are responsible for the accuracy of what you publish through
           it. A restaurant may ask us to correct or remove its listing by writing to{" "}
-          <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a>.
+          <SupportEmail />.
         </p>
 
         <h2 id="sponsored">9. Sponsored placements</h2>
@@ -308,7 +312,7 @@ export default async function Terms({ params }: { params: Promise<{ locale: stri
         <p>
           You receive a limited, personal, non-transferable, revocable license to use Radar for your
           own non-commercial purposes. If you believe content on Radar infringes your rights, contact{" "}
-          <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a> with enough detail to identify
+          <SupportEmail /> with enough detail to identify
           the material and your claim.
         </p>
 
@@ -402,7 +406,7 @@ export default async function Terms({ params }: { params: Promise<{ locale: stri
         </p>
         <p>
           Before starting a formal dispute, please contact us at{" "}
-          <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a> so we can try to resolve it
+          <SupportEmail /> so we can try to resolve it
           directly — most issues are settled that way quickly.
         </p>
         <p>
@@ -423,7 +427,7 @@ export default async function Terms({ params }: { params: Promise<{ locale: stri
         <p>
           Questions about these terms, listing corrections, account issues, privacy questions
           and data requests all go to{" "}
-          <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a>.
+          <SupportEmail />.
         </p>
       </article>
     </PublicPage>

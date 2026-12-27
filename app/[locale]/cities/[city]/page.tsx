@@ -12,6 +12,7 @@ import { getSiteOrigin, pageMetadata } from "../../../siteMetadata";
 import { dealPageTitle } from "../../../deal-meta";
 import { BrowseLinks, CityLinks, DealList, cityLabel, itemListJson } from "../CityGuide";
 import ShareGuide from "../ShareGuide";
+import PageHeader from "../../../templates/PageHeader";
 
 export const dynamic = "force-dynamic";
 
@@ -64,13 +65,17 @@ export default async function CityGuidePage({ params }: { params: Promise<{ loca
     <PublicPage className="legal city-page city-guide">
       <article lang="en">
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: itemListJson(origin, city, `${city.name} deals`, deals) }} />
-        <header className="city-hero" data-card-place={cityLabel(city)} data-card-heading={`${city.name} happy hours and food deals`}>
-          <span className="kicker">{cityLabel(city).toUpperCase()}</span>
-          <h1>{city.name} happy hours and food deals</h1>
-          <p className="lead">
+        <PageHeader
+          className="city-hero"
+          data-card-place={cityLabel(city)}
+          data-card-heading={`${city.name} happy hours and food deals`}
+          kicker={cityLabel(city).toUpperCase()}
+          title={<>{city.name} happy hours and food deals</>}
+          lead={<>
             {deals.length} deals at {restaurants} {city.name} restaurants: {happyHours.length} happy hours and{" "}
             {foodDeals.length} food deals, each with the days and hours it runs.
-          </p>
+          </>}
+        >
           <ul className="city-stats" aria-label={`${city.name} at a glance`}>
             <li><b>{deals.length}</b> deals</li>
             <li><b>{restaurants}</b> restaurants</li>
@@ -82,7 +87,7 @@ export default async function CityGuidePage({ params }: { params: Promise<{ loca
             <a href="#all-deals" className="city-cta-secondary">Browse all {deals.length} deals</a>
             <ShareGuide title={`${city.name} happy hours and food deals`} path={`/en${cityPath(city)}`} />
           </div>
-        </header>
+        </PageHeader>
 
         {!!topics.length && <BrowseLinks city={city} topics={topics} heading={`Browse ${city.name} deals`} />}
 

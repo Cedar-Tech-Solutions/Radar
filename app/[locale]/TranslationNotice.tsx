@@ -1,3 +1,5 @@
+import SupportEmail from "../templates/SupportEmail";
+
 // Said at the top of every French legal document until a professional translation replaces it.
 //
 // The Charter of the French Language (s. 55, as amended by Bill 96) requires Quebec readers to be
@@ -12,7 +14,7 @@ export default function TranslationNotice() {
       <strong>Traduction automatique.</strong> Cette version française a été produite par traduction
       automatique, en attendant une traduction professionnelle qui est en cours. Si un passage vous
       semble inexact ou ambigu, écrivez-nous à{" "}
-      <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a> et nous le
+      <SupportEmail /> et nous le
       corrigerons.
     </p>
   );

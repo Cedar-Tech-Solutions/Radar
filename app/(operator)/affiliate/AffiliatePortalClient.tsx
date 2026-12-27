@@ -6,9 +6,10 @@ import {
   Link2, Megaphone, ReceiptText, Send, Smartphone, Users, Wallet,
 } from "lucide-react";
 import RadarMark from "../../RadarMark";
-import RadarScan from "../../RadarScan";
 import { ListCount, listCountLabel, ListEmpty, ListToolbar, selectRows, ShowAllRow } from "../ListScope";
 import TrendChart from "../TrendChart";
+import SupportEmail from "../../templates/SupportEmail";
+import { WorkspaceError, WorkspaceFooter, WorkspaceHeader, WorkspaceLoading, WorkspaceNotice } from "../../templates/Workspace";
 
 // The affiliate portal: one client component behind seven real routes.
 //
@@ -324,17 +325,11 @@ export default function AffiliatePortalClient({ section }: { section: AffiliateS
 
   if (error) {
     return (
-      <div className="portal-loading portal-error">
-        <Megaphone />
-        <h1>The portal took a detour.</h1>
-        <p>{error}</p>
-        <button onClick={load}>Try again</button>
-        <a href={`${site}/dashboard`}>Back to Radar</a>
-      </div>
+      <WorkspaceError icon={<Megaphone />} title="The affiliate portal didn’t load." message={error} onRetry={load} exit={<a href={`${site}/dashboard`}>Back to Radar</a>} />
     );
   }
   if (!data) {
-    return <div className="portal-loading"><div className="portal-loading-body"><RadarScan /><p>Opening the affiliate portal…</p></div></div>;
+    return <WorkspaceLoading label="Opening the affiliate portal…" />;
   }
 
   // Signed in, but not an affiliate. Three different situations behind one shell — never applied,
@@ -350,13 +345,11 @@ export default function AffiliatePortalClient({ section }: { section: AffiliateS
           <a className="backlink" href={`${site}/dashboard`}>← Back to Radar</a>
         </aside>
         <section className="portal-main">
-          <header>
-            <div>
-              <span className="kicker">AFFILIATE PROGRAM</span>
-              <h1>Earn on every subscription you send</h1>
-              <p>Share Radar, and take a cut of what the people you bring in pay for Radar Pro.</p>
-            </div>
-          </header>
+          <WorkspaceHeader
+            kicker="AFFILIATE PROGRAM"
+            title="Earn on every subscription you send"
+            intro="Share Radar, and take a cut of what the people you bring in pay for Radar Pro."
+          />
           <section className="portal-card affiliate-invite">
             {application?.status === "pending" ? (
               <>
@@ -387,6 +380,7 @@ export default function AffiliatePortalClient({ section }: { section: AffiliateS
               </>
             )}
           </section>
+          <WorkspaceFooter />
         </section>
       </main>
     );
@@ -453,18 +447,16 @@ export default function AffiliatePortalClient({ section }: { section: AffiliateS
       </aside>
 
       <section className="portal-main">
-        <header>
-          <div>
-            <span className="kicker">{affiliate.handle.toUpperCase()}</span>
-            <h1>{NAV.find((item) => item.section === section)?.label}</h1>
-            <p>
-              {affiliate.displayName || affiliate.handle} · {percent(affiliate.rateBps)} monthly · {percent(affiliate.yearlyRateBps)} yearly
-              {affiliate.status !== "active" && " · account paused"}
-            </p>
-          </div>
-        </header>
+        <WorkspaceHeader
+          kicker={affiliate.handle.toUpperCase()}
+          title={NAV.find((item) => item.section === section)?.label}
+          intro={<>
+            {affiliate.displayName || affiliate.handle} · {percent(affiliate.rateBps)} monthly · {percent(affiliate.yearlyRateBps)} yearly
+            {affiliate.status !== "active" && " · account paused"}
+          </>}
+        />
 
-        {notice && <div className="admin-notice" role="status">{notice}<button aria-label="Dismiss notification" onClick={() => setNotice("")}>×</button></div>}
+        <WorkspaceNotice notice={notice} onDismiss={() => setNotice("")} />
 
         {affiliate.status !== "active" && (
           <div className="affiliate-banner warn">
@@ -819,7 +811,7 @@ export default function AffiliatePortalClient({ section }: { section: AffiliateS
               </dl>
               <p className="list-count-line">
                 Your handle and rate are set by Radar. If either needs to change, email{" "}
-                <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a>.
+                <SupportEmail />.
               </p>
             </section>
           </>
@@ -882,9 +874,10 @@ export default function AffiliatePortalClient({ section }: { section: AffiliateS
             <h3>Questions</h3>
             {/* The company mailbox, not an address at radar.cheap: that domain publishes no MX
                 record, so anything sent to it bounces. Same address as every other contact line. */}
-            <p>Email <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a> and a person will answer.</p>
+            <p>Email <SupportEmail /> and a person will answer.</p>
           </section>
         )}
+        <WorkspaceFooter />
       </section>
     </main>
   );

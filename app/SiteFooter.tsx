@@ -3,6 +3,8 @@ import { useLocale, useTranslations } from "next-intl";
 import ChromeLink from "./ChromeLink";
 import RadarMark from "./RadarMark";
 import { SUPPORT_PHONE } from "./business-contact";
+import LocalizedChangeNotice from "./templates/LocalizedChangeNotice";
+import SupportEmail from "./templates/SupportEmail";
 
 // The one footer for every public-facing page. Before this, the home page, the restaurant page
 // and the two legal pages each ended in a different hand-rolled <footer>, and the deal detail and
@@ -93,14 +95,14 @@ export default function SiteFooter({ onSuggest }: { onSuggest?: () => void }) {
                 ))}
                 {column.key === "legal" && (
                   <>
-                    <li><a href="mailto:support@cedartechsolutions.ca">{t("columns.legal.dataRequests")}</a></li>
+                    <li><SupportEmail>{t("columns.legal.dataRequests")}</SupportEmail></li>
                     {/* Published under the AGPL, which has anyone running a modified copy for others offer them
                         its source: a fork points this, and the link in the Terms, at its own. */}
                     <li><a href="https://github.com/Cedar-Tech-Solutions/Radar">{t("columns.legal.sourceCode")}</a></li>
                   </>
                 )}
                 {column.key === "restaurants" && (
-                  <li><a href="mailto:support@cedartechsolutions.ca">{t("columns.restaurants.contact")}</a></li>
+                  <li><SupportEmail>{t("columns.restaurants.contact")}</SupportEmail></li>
                 )}
               </ul>
             </div>
@@ -113,12 +115,15 @@ export default function SiteFooter({ onSuggest }: { onSuggest?: () => void }) {
             operator's contact details in front of anyone buying Pro online. */}
         <p className="site-footer-contact">
           {t("operatedBy")}{" · "}
-          <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a>{" · "}
+          <SupportEmail />{" · "}
           <a href={`tel:${SUPPORT_PHONE.tel}`}>{SUPPORT_PHONE.display}</a>
         </p>
         {/* The accuracy caveat belongs in the footer of every page, not only in the terms: it is
             the single most important thing for a visitor to know before driving to a restaurant. */}
         <p className="site-footer-disclaimer">{t("disclaimer")}</p>
+        {/* Radar changes, and the support address answers questions about it: the same note every
+            workspace ends with (app/templates/ChangeNotice.tsx). */}
+        <LocalizedChangeNotice />
       </div>
     </footer>
   );

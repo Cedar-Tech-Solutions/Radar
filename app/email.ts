@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { SUPPORT_PHONE } from "./business-contact";
+import { SUPPORT_EMAIL, SUPPORT_PHONE } from "./business-contact";
 
 function runtime() { return env as unknown as Record<string,string>; }
 export function emailConfiguration() {
@@ -170,7 +170,7 @@ export async function sendEmail(input:{to:string;subject:string;html:string;text
 }
 // Who sent a marketing message, or a request to send them, and how to reach them, at the foot of
 // every one: CASL s.6(2) and s.10(1), and CAN-SPAM. The postal address joins this line once there is one to publish.
-export const SENDER_LINE = `Radar by Cedar Tech Solutions · support@cedartechsolutions.ca · ${SUPPORT_PHONE.display}`;
+export const SENDER_LINE = `Radar by Cedar Tech Solutions · ${SUPPORT_EMAIL} · ${SUPPORT_PHONE.display}`;
 
 export function escapeHtml(value:string) { return String(value).replace(/[&<>"']/g,(character) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"})[character]!); }
 

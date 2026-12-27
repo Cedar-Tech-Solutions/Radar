@@ -391,3 +391,66 @@ html[data-theme="dark"] .deal-copy p.deal-offer-line {
   padding: 3px 10px; border-radius: 999px; border: 1px solid currentColor; background: transparent; opacity: 0.9;
 }
 .when-note button:hover, .when-note button:focus-visible { opacity: 1; background: color-mix(in srgb, currentColor 12%, transparent); }
+
+/* ---------------------------------------------------------------------------------------------
+   Page headings: one size for every public page.
+
+   Every public page opens with app/templates/PageHeader.tsx, which puts `page-head` on its
+   <header>. The title had been 88px on the legal pages, 90px on the restaurant and creator pages
+   and 64px on Pro and the city index, each with its own spacing, so the site changed voice from
+   page to page; on a phone the 54px legal titles ran to four lines. These rules are the only place
+   the size is set now. The selectors repeat the older ones' weight (see the note at the top of
+   this file): load order alone does not win.
+
+   The lead carries `page-lead` beside the older `lead` and is styled by that name here: `lead` is
+   the one class only dashboard.css names, which is how tests/public-css.test.mjs finds that sheet
+   in the built file.
+
+   A page that is mostly a list of links (data-size="compact", the link-in-bio page) keeps a small
+   heading. Workspace headings are a separate, smaller scale (.portal-main header, portal.css).
+   --------------------------------------------------------------------------------------------- */
+:root {
+  --page-title-size: clamp(34px, 5.2vw, 58px);
+  --page-title-tracking: -1.6px;
+  --page-lead-size: clamp(17px, 1.6vw, 19px);
+}
+.legal .page-head h1,
+.legal.city-guide .page-head h1,
+.restaurant-page > main > .page-head h1,
+.pro-page .pro-hero.page-head h1 {
+  font: 700 var(--page-title-size)/1.04 var(--font-display), system-ui, sans-serif;
+  letter-spacing: var(--page-title-tracking);
+  margin: 14px 0 20px;
+  text-wrap: balance;
+}
+.legal .page-head .page-lead,
+.legal.city-guide article .page-head h1 + .page-lead,
+.restaurant-page > main > .page-head .page-lead,
+.pro-page .pro-hero.page-head > .page-lead {
+  font-size: var(--page-lead-size);
+  line-height: 1.6;
+}
+.legal.links-page .page-head[data-size="compact"] h1 {
+  font-size: 34px;
+  line-height: 1.1;
+  letter-spacing: -0.8px;
+  margin: 8px 0 12px;
+}
+.legal.links-page article .page-head[data-size="compact"] .page-lead {
+  border-bottom: 0;
+  padding-bottom: 0;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1.5;
+  margin: 0 0 24px;
+}
+
+/* ---------------------------------------------------------------------------------------------
+   The note that Radar changes (app/templates/ChangeNotice.tsx): a full-width last line of the
+   site footer, and the last line of every workspace page.
+   --------------------------------------------------------------------------------------------- */
+.site-footer-bottom .change-notice { flex-basis: 100%; }
+.change-notice a { color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+.portal-main > footer.workspace-foot { flex-wrap: wrap; gap: 6px 24px; font-size: 13px; }
+.portal-main > footer.workspace-foot .change-notice { flex-basis: 100%; margin: 0; }
+.portal-main > footer.workspace-foot .change-notice a { color: inherit; }

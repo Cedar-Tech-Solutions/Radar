@@ -5,6 +5,8 @@ import { appStoreListingUrl } from "../../app-release";
 import ChromeLink from "../../ChromeLink";
 import { englishOnlyAlternates } from "../../alternates";
 import { pageMetadata } from "../../siteMetadata";
+import PageHeader from "../../templates/PageHeader";
+import SupportEmail from "../../templates/SupportEmail";
 // ChromeLinks, not next-intl's <Link> (app/ChromeLink.tsx): for a reader without a session cookie a
 // plain page load, which the Worker answers without a render - /for-restaurants is baked - where a
 // client-side link's flight is a render every time. For a reader with the cookie, a client-side
@@ -55,13 +57,15 @@ export default async function Launch({ params }: { params: Promise<{ locale: str
   return (
     <PublicPage className="legal">
       <article lang="en">
-        <span className="kicker">RELEASE</span>
-        <h1>Radar is on the App Store</h1>
-        <p className="lead">
-          Radar shows the restaurant deals running near you — happy hours, daily specials and
-          standing food deals — with the hours each one actually runs and when each was last
-          checked, or listed if it has not been checked yet. It is free, it works without an account, and it is out now for iPhone.
-        </p>
+        <PageHeader
+          kicker="RELEASE"
+          title="Radar is on the App Store"
+          lead={<>
+            Radar shows the restaurant deals running near you — happy hours, daily specials and
+            standing food deals — with the hours each one actually runs and when each was last
+            checked, or listed if it has not been checked yet. It is free, it works without an account, and it is out now for iPhone.
+          </>}
+        />
 
         <p>
           <a className="release-cta" href={appStoreUrl}>
@@ -153,7 +157,7 @@ export default async function Launch({ params }: { params: Promise<{ locale: str
         <p>
           Radar is made by Cedar Tech Solutions. For anything at all &mdash; questions, a listing
           that is wrong, or a press enquiry &mdash;{" "}
-          <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a> reaches a
+          <SupportEmail /> reaches a
           person.
         </p>
 

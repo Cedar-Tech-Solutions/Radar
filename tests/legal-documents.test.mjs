@@ -57,7 +57,7 @@ test("the privacy policy names a Privacy Officer by title, with a contact", asyn
   for (const file of ["page", "PrivacyFr"]) {
     const source = code(await read(`../app/[locale]/privacy/${file}.tsx`));
     assert.match(source, file === "page" ? /Privacy Officer/ : /responsable de la protection des renseignements personnels/);
-    assert.match(source, /mailto:support@cedartechsolutions\.ca\?subject=/);
+    assert.match(source, /<SupportEmail subject="[^"]+" \/>/);
   }
 });
 

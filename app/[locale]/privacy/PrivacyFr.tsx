@@ -2,6 +2,8 @@ import ChromeLink from "../../ChromeLink";
 import LegalToc from "../LegalToc";
 import TranslationNotice from "../TranslationNotice";
 import { PRIVACY_LAST_UPDATED, legalDate } from "../legal-meta";
+import PageHeader from "../../templates/PageHeader";
+import SupportEmail from "../../templates/SupportEmail";
 
 // French translation of page.tsx's article. The section ids are the same as the English ones so
 // deep links (/fr/privacy#payments) land on the same section. Keep this in step with the English: a
@@ -123,16 +125,18 @@ const US_CATEGORIES = [
 export default function PrivacyFr() {
   return (
     <article lang="fr">
-      <span className="kicker">DERNIÈRE MISE À JOUR : {legalDate(PRIVACY_LAST_UPDATED, "fr")}</span>
-      <h1>Politique de confidentialité</h1>
-      <p className="lead">
-        Radar aide les gens à trouver des offres de restaurants à proximité. La présente politique
-        explique quels renseignements nous traitons, pourquoi, qui les traite pour notre compte,
-        combien de temps nous les conservons et les choix qui s’offrent à vous. Nous ne vendons pas
-        de renseignements personnels, nous ne les partageons pas à des fins de publicité
-        comportementale intercontextuelle et nous ne les utilisons pour aucune forme de publicité
-        de tiers.
-      </p>
+      <PageHeader
+        kicker={<>DERNIÈRE MISE À JOUR : {legalDate(PRIVACY_LAST_UPDATED, "fr")}</>}
+        title="Politique de confidentialité"
+        lead={<>
+          Radar aide les gens à trouver des offres de restaurants à proximité. La présente politique
+          explique quels renseignements nous traitons, pourquoi, qui les traite pour notre compte,
+          combien de temps nous les conservons et les choix qui s’offrent à vous. Nous ne vendons pas
+          de renseignements personnels, nous ne les partageons pas à des fins de publicité
+          comportementale intercontextuelle et nous ne les utilisons pour aucune forme de publicité
+          de tiers.
+        </>}
+      />
 
       <TranslationNotice />
 
@@ -147,7 +151,7 @@ export default function PrivacyFr() {
         système d’exploitation, et elle peut s’inscrire aux notifications push. Cedar Tech Solutions
         est responsable des renseignements personnels décrits ici (le «&nbsp;responsable du
         traitement&nbsp;») et peut être jointe à{" "}
-        <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a>. Votre
+        <SupportEmail />. Votre
         utilisation de Radar est également régie par nos{" "}
         <ChromeLink href="/fr/terms">Conditions d’utilisation</ChromeLink>.
       </p>
@@ -155,9 +159,7 @@ export default function PrivacyFr() {
         <strong>Responsable de la protection des renseignements personnels.</strong> La personne
         chargée de la protection des renseignements personnels chez Cedar Tech Solutions est notre
         responsable de la protection des renseignements personnels. On peut la joindre à{" "}
-        <a href="mailto:support@cedartechsolutions.ca?subject=Attention%20%3A%20responsable%20de%20la%20protection%20des%20renseignements%20personnels">
-          support@cedartechsolutions.ca
-        </a>
+        <SupportEmail subject="Attention : responsable de la protection des renseignements personnels" />
         , en indiquant «&nbsp;Attention&nbsp;: responsable de la protection des renseignements
         personnels&nbsp;» dans l’objet. Voir{" "}
         <a href="#contact">Nous joindre et responsable de la protection des renseignements personnels</a>.
@@ -575,9 +577,7 @@ export default function PrivacyFr() {
       <p>
         Pour faire une demande, écrivez à notre responsable de la protection des renseignements
         personnels à{" "}
-        <a href="mailto:support@cedartechsolutions.ca?subject=Demande%20relative%20%C3%A0%20la%20vie%20priv%C3%A9e">
-          support@cedartechsolutions.ca
-        </a>{" "}
+        <SupportEmail subject="Demande relative à la vie privée" />{" "}
         à partir de l’adresse associée à votre compte, en indiquant «&nbsp;demande relative à la vie
         privée&nbsp;» dans l’objet. Nous répondons dans un délai de 30 jours (45 jours pour les droits
         prévus par les lois des États américains décrits à la{" "}
@@ -681,7 +681,7 @@ export default function PrivacyFr() {
         plus jeunes. Si nous apprenons qu’un compte appartient à une personne de moins de
         14&nbsp;ans, nous le supprimons. Si vous croyez qu’un enfant nous a fourni des
         renseignements, écrivez à{" "}
-        <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a> et nous les
+        <SupportEmail /> et nous les
         supprimerons.
       </p>
 
@@ -698,7 +698,7 @@ export default function PrivacyFr() {
       <p>
         Les questions relatives à la vie privée, les demandes concernant les données, les plaintes et
         tout le reste doivent être adressées à{" "}
-        <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a>. Pour
+        <SupportEmail />. Pour
         joindre le responsable de la protection des renseignements personnels, indiquez
         «&nbsp;Attention&nbsp;: responsable de la protection des renseignements personnels&nbsp;»
         dans l’objet. Une personne lit chaque message.

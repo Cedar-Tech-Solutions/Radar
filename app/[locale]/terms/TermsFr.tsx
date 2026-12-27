@@ -3,6 +3,8 @@ import LegalToc from "../LegalToc";
 import TranslationNotice from "../TranslationNotice";
 import { TERMS_LAST_UPDATED, legalDate } from "../legal-meta";
 import { SUPPORT_PHONE } from "../../business-contact";
+import PageHeader from "../../templates/PageHeader";
+import SupportEmail from "../../templates/SupportEmail";
 
 // French translation of page.tsx's article. The section ids are the same as the English ones so
 // deep links (/fr/terms#plans) land on the same section. Keep this in step with the English: a
@@ -39,13 +41,15 @@ const SECTIONS = [
 export default function TermsFr() {
   return (
     <article lang="fr">
-      <span className="kicker">DERNIÈRE MISE À JOUR : {legalDate(TERMS_LAST_UPDATED, "fr")}</span>
-      <h1>Conditions d’utilisation</h1>
-      <p className="lead">
-        Les présentes conditions régissent votre utilisation de Radar. En consultant des offres, en
-        créant un compte, en soumettant des renseignements ou en vous abonnant à Radar Pro, vous les
-        acceptez. Si vous ne les acceptez pas, n’utilisez pas le service.
-      </p>
+      <PageHeader
+        kicker={<>DERNIÈRE MISE À JOUR : {legalDate(TERMS_LAST_UPDATED, "fr")}</>}
+        title="Conditions d’utilisation"
+        lead={<>
+          Les présentes conditions régissent votre utilisation de Radar. En consultant des offres, en
+          créant un compte, en soumettant des renseignements ou en vous abonnant à Radar Pro, vous les
+          acceptez. Si vous ne les acceptez pas, n’utilisez pas le service.
+        </>}
+      />
 
       <TranslationNotice />
 
@@ -64,7 +68,7 @@ export default function TermsFr() {
         «&nbsp;Radar&nbsp;», «&nbsp;nous&nbsp;» et «&nbsp;notre&nbsp;» désignent 1000928808 Ontario
         Corp., faisant affaire sous le nom de Cedar Tech Solutions, une société ontarienne que l’on
         peut joindre à{" "}
-        <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a> ou par
+        <SupportEmail /> ou par
         téléphone au <a href={`tel:${SUPPORT_PHONE.tel}`}>{SUPPORT_PHONE.display}</a>.
         «&nbsp;Vous&nbsp;» désigne la personne qui utilise le service. Radar est publié à
         radar.cheap. Notre{" "}
@@ -184,7 +188,7 @@ export default function TermsFr() {
         prélèvement à un nouveau prix plus élevé, nous remboursons la différence pour la période
         inutilisée; c) dans tout autre cas où la loi exige un remboursement. Si vous croyez
         avoir été facturé par erreur sur le site Web, écrivez à{" "}
-        <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a> et nous
+        <SupportEmail /> et nous
         examinerons la situation. Les remboursements des achats faits dans l’App Store sont traités
         par Apple selon ses propres politiques.
       </p>
@@ -244,7 +248,7 @@ export default function TermsFr() {
         d’une entreprise, vous confirmez être autorisé à agir pour cette entreprise et vous êtes
         responsable de l’exactitude de ce que vous y publiez. Un restaurant peut nous demander de
         corriger ou de retirer sa fiche en écrivant à{" "}
-        <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a>.
+        <SupportEmail />.
       </p>
 
       <h2 id="sponsored">9. Placements commandités</h2>
@@ -308,7 +312,7 @@ export default function TermsFr() {
         Vous recevez une licence limitée, personnelle, incessible et révocable vous permettant
         d’utiliser Radar à vos propres fins non commerciales. Si vous croyez qu’un contenu sur Radar
         porte atteinte à vos droits, écrivez à{" "}
-        <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a> en donnant
+        <SupportEmail /> en donnant
         suffisamment de détails pour identifier le contenu en cause et votre réclamation.
       </p>
 
@@ -415,7 +419,7 @@ export default function TermsFr() {
       </p>
       <p>
         Avant d’entamer un différend officiel, veuillez nous écrire à{" "}
-        <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a> afin que
+        <SupportEmail /> afin que
         nous puissions tenter de le régler directement — la plupart des problèmes se règlent
         rapidement de cette façon.
       </p>
@@ -439,7 +443,7 @@ export default function TermsFr() {
         Les questions sur les présentes conditions, les corrections de fiches, les problèmes de
         compte, les questions relatives à la confidentialité et les demandes concernant les données
         doivent toutes être adressées à{" "}
-        <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a>.
+        <SupportEmail />.
       </p>
     </article>
   );

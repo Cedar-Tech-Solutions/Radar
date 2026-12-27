@@ -5,7 +5,6 @@ import { Fragment, useEffect, useState } from "react";
 import { Ban, Bell, Clock3, CreditCard, Heart, LayoutDashboard, MapPin, Megaphone, MessageSquarePlus, Settings, ShieldCheck, Store, UserRound } from "lucide-react";
 import { dashboardGroups, type DashboardSection } from "./sections";
 import RadarMark from "../../RadarMark";
-import RadarScan from "../../RadarScan";
 import { applyAccent, storeAccent } from "../../applyAccent";
 import { isAccentKey } from "../../theme-accents";
 import ChromeLink from "../../ChromeLink";
@@ -26,6 +25,8 @@ import ContributionsSection from "./sections/ContributionsSection";
 import AccountSection from "./sections/AccountSection";
 import BillingSection from "./sections/BillingSection";
 import PrivacySection from "./sections/PrivacySection";
+import LocalizedChangeNotice from "../../templates/LocalizedChangeNotice";
+import { WorkspaceError, WorkspaceFooter, WorkspaceHeader, WorkspaceLoading, WorkspaceNotice } from "../../templates/Workspace";
 
 const sectionIcons: Record<DashboardSection,typeof Heart> = {
   overview:LayoutDashboard, saved:Heart, areas:MapPin, preferences:Ban, alerts:Bell, history:Clock3,
@@ -142,8 +143,8 @@ export default function DashboardClient({ initialSection, canAdminister, canMana
     if (await mutate({action:"location",label:undoArea.label,postal:undoArea.postal,radius:undoArea.radius},t("areas.areaRestored"))) { setUndoArea(null); await load(); }
   }
   // Before the dashboard has loaded, the card is the page's content, so it is the page's one <main>.
-  if (error) return <main id={MAIN_CONTENT_ID} tabIndex={-1} className="portal-loading portal-error"><Heart/><h1>{t("errorTitle")}</h1><p>{error}</p><button onClick={load}>{t("tryAgain")}</button><Link href="/">{t("backToDeals")}</Link></main>;
-  if (!data) return <main id={MAIN_CONTENT_ID} tabIndex={-1} className="portal-loading"><div className="portal-loading-body"><RadarScan /><p>{t("preparingDashboard")}</p></div></main>;
+  if (error) return <WorkspaceError as="main" id={MAIN_CONTENT_ID} icon={<Heart/>} title={t("errorTitle")} message={error} onRetry={load} retryLabel={t("tryAgain")} exit={<Link href="/">{t("backToDeals")}</Link>}/>;
+  if (!data) return <WorkspaceLoading as="main" id={MAIN_CONTENT_ID} label={t("preparingDashboard")}/>;
   const p = data.profile;
   const pro = hasProAccess(p.plan, p.plan_status, p.past_due_since, new Date(), p.paused_until, p.role);
   const props:SectionProps = { data, pro, busy, mutate, reload:load, setNotice, upgrade };
@@ -159,11 +160,15 @@ export default function DashboardClient({ initialSection, canAdminister, canMana
   return <div className="portal">
     <a className="skip-link" href={`#${MAIN_CONTENT_ID}`}>{tNav("skipToContent")}</a>
     <aside className="dash-rail"><Link className="brand" href="/"><RadarMark />Radar<i>.</i></Link><nav aria-label={t("nav.label")}>{navLink("overview")}{dashboardGroups.map((group) => <Fragment key={group.key}><span className="nav-group" aria-hidden="true">{t(`nav.group.${group.key}`)}</span>{group.sections.map(navLink)}</Fragment>)}{workspaces && <span className="nav-group" aria-hidden="true">{t("nav.group.workspaces")}</span>}{canManageRestaurant && <NextLink href="/portal" prefetch={false}><Store/>{t("nav.restaurantPortal")}</NextLink>}{isCreator && <NextLink href="/creator" prefetch={false}><Megaphone/>{t("nav.creatorWorkspace")}</NextLink>}{canAdminister && <NextLink href="/admin" prefetch={false}><ShieldCheck/>{t("nav.staffWorkspace")}</NextLink>}</nav><Link className="backlink" href="/">{t("nav.browseDeals")}</Link></aside>
-    <main id={MAIN_CONTENT_ID} tabIndex={-1} className="portal-main" data-section={initialSection}><header><div><span className="kicker">{t("kicker")}</span><h1>{initialSection === "overview" ? (p.name ? t("welcomeBack",{name:p.name.split(" ")[0]}) : t("welcomeBackNoName")) : label(initialSection)}</h1><p>{initialSection === "overview" ? t("subtitle") : t(`sectionIntro.${initialSection}`)}</p></div><div className="profile-chip"><span>{(p.name || p.email)[0].toUpperCase()}</span><div><b>{p.name || p.email.split("@")[0]}</b><small>{pro ? t("account.radarPro") : t("account.freePlan")}</small></div></div></header>
-      {/* Always mounted: mutate() clears the notice before setting it, and a live region that is
-          removed and re-inserted already holding its text is often not read at all. */}
-      <div className="sr-only" role="status" aria-live="polite">{notice}</div>
-      {notice && <div className="admin-notice">{notice}{undoArea && <button onClick={undoRemoval}>{t("undo")}</button>}<button aria-label={t("dismiss")} onClick={() => {setNotice("");setUndoArea(null);}}>×</button></div>}
+    <main id={MAIN_CONTENT_ID} tabIndex={-1} className="portal-main" data-section={initialSection}><WorkspaceHeader
+        kicker={t("kicker")}
+        title={initialSection === "overview" ? (p.name ? t("welcomeBack",{name:p.name.split(" ")[0]}) : t("welcomeBackNoName")) : label(initialSection)}
+        intro={initialSection === "overview" ? t("subtitle") : t(`sectionIntro.${initialSection}`)}
+        aside={<div className="profile-chip"><span>{(p.name || p.email)[0].toUpperCase()}</span><div><b>{p.name || p.email.split("@")[0]}</b><small>{pro ? t("account.radarPro") : t("account.freePlan")}</small></div></div>}
+      />
+      {/* Its live region is always mounted: mutate() clears the notice before setting it, and a
+          region that is removed and re-inserted already holding its text is often not read at all. */}
+      <WorkspaceNotice notice={notice} dismissLabel={t("dismiss")} onDismiss={() => {setNotice("");setUndoArea(null);}}>{undoArea && <button onClick={undoRemoval}>{t("undo")}</button>}</WorkspaceNotice>
       {initialSection === "overview" && <OverviewSection {...props} nearby={nearby}/>}
       {initialSection === "saved" && <SavedSection {...props}/>}
       {initialSection === "areas" && <AreasSection {...props} onRemoved={(area) => { setUndoArea(area); window.setTimeout(() => setUndoArea(null),10000); }}/>}
@@ -174,7 +179,7 @@ export default function DashboardClient({ initialSection, canAdminister, canMana
       {initialSection === "account" && <AccountSection {...props}/>}
       {initialSection === "billing" && <BillingSection {...props}/>}
       {initialSection === "privacy" && <PrivacySection {...props}/>}
-      <footer><span>{t("footer.controls")}</span><span>{t("footer.privacyNote")}</span></footer>
+      <WorkspaceFooter changeNotice={<LocalizedChangeNotice />}><span>{t("footer.controls")}</span><span>{t("footer.privacyNote")}</span></WorkspaceFooter>
     </main>
   </div>;
 }

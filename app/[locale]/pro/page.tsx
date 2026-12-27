@@ -9,6 +9,7 @@ import UpgradeCta from "./UpgradeCta";
 import { getAppUser, hasPaidPro } from "../../auth";
 import { availablePlans, displayPrices } from "../../stripe";
 import { headers } from "next/headers";
+import PageHeader from "../../templates/PageHeader";
 
 // Three states, not two. A green check beside "1 area" would claim the free plan fully covers
 // tracked areas when it is in fact capped — the standard comparison-table convention is to
@@ -68,12 +69,9 @@ export default async function Pro({ params }: { params: Promise<{ locale: string
 
   // UpgradeCta's messages; see i18n/client-messages.ts.
   return <ClientMessages namespaces={["pro", "apiErrors"]}><PublicPage className="pro-page">
-    <header className="pro-hero" data-radar-priced={priced ? "" : undefined}>
-      <span className="kicker">{t("kicker")}</span>
-      <h1>{t("heading")}</h1>
-      <p>{t("subtitle")}</p>
+    <PageHeader className="pro-hero" data-radar-priced={priced ? "" : undefined} kicker={t("kicker")} title={t("heading")} lead={t("subtitle")}>
       <UpgradeCta pro={pro} plans={availablePlans()} prices={prices}/>
-    </header>
+    </PageHeader>
 
     <section className="pro-table-section" aria-label={t("tableCaption")}>
       {/* A table to a screen reader, a grid to the eye. It was divs and spans, so "1 area" was read

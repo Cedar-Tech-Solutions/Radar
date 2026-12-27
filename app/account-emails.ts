@@ -9,8 +9,7 @@
 // frame it borrows, so the tests can render it in every language.
 
 import { type EmailLocale, formatDate, render } from "./billing-emails";
-
-const SUPPORT_EMAIL = "support@cedartechsolutions.ca";
+import { SUPPORT_EMAIL } from "./business-contact";
 
 interface Copy {
   kicker: string;

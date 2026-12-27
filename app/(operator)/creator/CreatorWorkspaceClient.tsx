@@ -3,9 +3,9 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Check, Copy, Link2, Megaphone, Pencil, Plus, Trash2, X } from "lucide-react";
 import RadarMark from "../../RadarMark";
-import RadarScan from "../../RadarScan";
 import { ListCount, ListEmpty, listCountLabel, ListToolbar, selectRows, ShowAllRow } from "../ListScope";
 import TrendChart from "../TrendChart";
+import { WorkspaceError, WorkspaceFooter, WorkspaceHeader, WorkspaceLoading, WorkspaceNotice } from "../../templates/Workspace";
 
 const EARNING_STATUS: Record<string, string> = { pending: "Owed", paid: "Paid", void: "Reversed" };
 
@@ -236,8 +236,8 @@ export default function CreatorWorkspaceClient() {
     [data?.submissions, query, showAll],
   );
 
-  if (error) return <div className="portal-loading portal-error"><Megaphone /><h1>Workspace took a detour.</h1><p>{error}</p><button onClick={load}>Try again</button><Link prefetch={false} href="/dashboard">Back to dashboard</Link></div>;
-  if (!data) return <div className="portal-loading"><div className="portal-loading-body"><RadarScan /><p>Opening the creator workspace…</p></div></div>;
+  if (error) return <WorkspaceError icon={<Megaphone />} title="The creator workspace didn’t load." message={error} onRetry={load} exit={<Link prefetch={false} href="/dashboard">Back to dashboard</Link>} />;
+  if (!data) return <WorkspaceLoading label="Opening the creator workspace…" />;
 
   return (
     <main className="portal">
@@ -247,14 +247,12 @@ export default function CreatorWorkspaceClient() {
         <Link prefetch={false} className="backlink" href="/dashboard">← Personal dashboard</Link>
       </aside>
       <section className="portal-main">
-        <header>
-          <div>
-            <span className="kicker">YOUR WORK</span>
-            <h1>{data.profile.displayName || data.profile.name}</h1>
-            <p>Submit deals for the Radar team to review, and see what your link is bringing in.</p>
-          </div>
-        </header>
-        {notice && <div className="admin-notice" role="status">{notice}<button aria-label="Dismiss notification" onClick={() => setNotice("")}>×</button></div>}
+        <WorkspaceHeader
+          kicker="YOUR WORK"
+          title={data.profile.displayName || data.profile.name}
+          intro="Submit deals for the Radar team to review, and see what your link is bringing in."
+        />
+        <WorkspaceNotice notice={notice} onDismiss={() => setNotice("")} />
 
         <section className="portal-card">
           <div className="portal-card-head">
@@ -621,6 +619,7 @@ export default function CreatorWorkspaceClient() {
           </div>
           <ShowAllRow selection={submissionList} total={data.submissions.length} noun="submission" showAll={showAll} onShowAll={() => setShowAll(true)} />
         </section>
+        <WorkspaceFooter />
       </section>
 
       {editor && (

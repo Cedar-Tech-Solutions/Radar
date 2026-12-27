@@ -245,7 +245,9 @@ test("no page tells anyone to write to an address at radar.cheap", async () => {
   for (const locale of LOCALES) {
     assert.doesNotMatch(JSON.stringify(catalogs[locale]), /@radar\.cheap/, `${locale} catalog names a mailbox that does not exist`);
   }
-  assert.match(await read("../app/(operator)/affiliate/AffiliatePortalClient.tsx"), /mailto:support@cedartechsolutions\.ca/);
+  // The one mailbox, through the one link to it (app/templates/SupportEmail.tsx).
+  assert.match(await read("../app/(operator)/affiliate/AffiliatePortalClient.tsx"), /<SupportEmail \/>/);
+  assert.match(await read("../app/business-contact.ts"), /SUPPORT_EMAIL = "support@cedartechsolutions\.ca"/);
 });
 
 test("French and Spanish do not call the catalog exclusive", () => {

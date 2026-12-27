@@ -9,7 +9,7 @@ import { parseSqlTimestamp } from "../../verification";
 import RadarMark from "../../RadarMark";
 import { shrinkPhotoForUpload } from "../../photo-resize";
 import { photoSrc } from "../../photo-url";
-import RadarScan from "../../RadarScan";
+import { WorkspaceError, WorkspaceFooter, WorkspaceHeader, WorkspaceLoading, WorkspaceNotice } from "../../templates/Workspace";
 
 interface PortalRestaurant {
   id: string;
@@ -193,8 +193,8 @@ export default function RestaurantPortalClient() {
     return map;
   }, [data?.reports]);
 
-  if (error) return <div className="portal-loading portal-error"><Store /><h1>Portal took a detour.</h1><p>{error}</p><button onClick={load}>Try again</button><Link prefetch={false} href="/dashboard">Back to dashboard</Link></div>;
-  if (!data) return <div className="portal-loading"><div className="portal-loading-body"><RadarScan /><p>Opening the restaurant portal…</p></div></div>;
+  if (error) return <WorkspaceError icon={<Store />} title="The restaurant portal didn’t load." message={error} onRetry={load} exit={<Link prefetch={false} href="/dashboard">Back to dashboard</Link>} />;
+  if (!data) return <WorkspaceLoading label="Opening the restaurant portal…" />;
 
   return (
     <main className="portal">
@@ -204,12 +204,12 @@ export default function RestaurantPortalClient() {
         <Link prefetch={false} className="backlink" href="/dashboard">← Personal dashboard</Link>
       </aside>
       <section className="portal-main">
-        <header>
-          <div><span className="kicker">YOUR RESTAURANTS</span><h1>Manage your listing</h1><p>Set your restaurant’s photo and keep your deals accurate. Radar reviews wording changes before they go live. When a deal is still running as listed, say so with <b>Still running</b>: readers see that you confirmed it.</p></div>
-        </header>
-        {/* Always mounted: a live region that arrives already holding its text is often not read. */}
-        <div className="sr-only" role="status" aria-live="polite">{notice}</div>
-        {notice && <div className="admin-notice">{notice}<button aria-label="Dismiss notification" onClick={() => setNotice("")}>×</button></div>}
+        <WorkspaceHeader
+          kicker="YOUR RESTAURANTS"
+          title="Manage your listing"
+          intro={<>Set your restaurant’s photo and keep your deals accurate. Radar reviews wording changes before they go live. When a deal is still running as listed, say so with <b>Still running</b>: readers see that you confirmed it.</>}
+        />
+        <WorkspaceNotice notice={notice} onDismiss={() => setNotice("")} />
         {data.restaurants.map((r) => (
           <section className="portal-card" key={r.id}>
             <div className="portal-card-head">
@@ -293,6 +293,7 @@ export default function RestaurantPortalClient() {
             })()}
           </section>
         ))}
+        <WorkspaceFooter />
       </section>
       {photoDialog && (
         // Backdrop click-to-dismiss is a mouse-only convenience; the close button below

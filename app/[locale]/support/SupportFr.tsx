@@ -2,6 +2,8 @@ import ChromeLink from "../../ChromeLink";
 import LegalToc from "../LegalToc";
 import TranslationNotice from "../TranslationNotice";
 import { SUPPORT_PHONE } from "../../business-contact";
+import PageHeader from "../../templates/PageHeader";
+import SupportEmail from "../../templates/SupportEmail";
 
 // French translation of page.tsx's article. The section ids are the same as the English ones so a
 // deep link (/fr/support#pro) lands on the same section. Keep it in step with the English: any
@@ -23,21 +25,24 @@ const SECTIONS = [
   ["data", "8. Vos données et la suppression de votre compte"],
   ["accessibility", "9. Accessibilité"],
   ["restaurants", "10. Propriétaires de restaurants"],
+  ["changes", "11. Changements à Radar"],
 ] as const;
 
 export default function SupportFr() {
   return (
     <article lang="fr">
-      <span className="kicker">AIDE</span>
-      <h1>Aide avec Radar</h1>
-      <p className="lead">
-        Radar est une application de répertoire&nbsp;: elle affiche les offres des restaurants près de
-        chez vous, avec les jours et les heures où chacune s’applique. Si quelque chose ne fonctionne
-        pas, ou si une offre est erronée, écrivez à{" "}
-        <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a> et une
-        personne lira votre message. Le reste de cette page répond aux questions qu’on nous pose le
-        plus souvent.
-      </p>
+      <PageHeader
+        kicker="AIDE"
+        title="Aide avec Radar"
+        lead={<>
+          Radar est une application de répertoire&nbsp;: elle affiche les offres des restaurants près de
+          chez vous, avec les jours et les heures où chacune s’applique. Si quelque chose ne fonctionne
+          pas, ou si une offre est erronée, écrivez à{" "}
+          <SupportEmail /> et une
+          personne lira votre message. Le reste de cette page répond aux questions qu’on nous pose le
+          plus souvent.
+        </>}
+      />
 
       <TranslationNotice />
 
@@ -46,7 +51,7 @@ export default function SupportFr() {
       <h2 id="contact">1. Nous joindre</h2>
       <p>
         <strong>
-          <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a>
+          <SupportEmail />
         </strong>{" "}
         pour absolument tout — un bogue, une question, une offre erronée, un compte auquel vous ne
         pouvez pas accéder ou un paiement que vous aimeriez qu’on examine. Nous visons à répondre
@@ -201,7 +206,7 @@ export default function SupportFr() {
         Chaque page d’offre comporte une courte question demandant si l’offre était exacte. C’est
         le moyen le plus rapide de nous signaler qu’il y a un problème, et les réponses sont lues.
         Vous pouvez aussi envoyer le lien à{" "}
-        <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a>.
+        <SupportEmail />.
       </p>
       <p>
         Pour suggérer un restaurant que nous ne répertorions pas, utilisez le formulaire de
@@ -214,16 +219,12 @@ export default function SupportFr() {
       <p>
         <strong>Obtenir une copie.</strong> Pour protéger votre compte, une copie de tout ce qui
         est conservé en lien avec celui-ci est envoyée sur demande seulement. Écrivez à{" "}
-        <a href="mailto:support@cedartechsolutions.ca?subject=Demande%20relative%20%C3%A0%20la%20vie%20priv%C3%A9e">
-          support@cedartechsolutions.ca
-        </a>{" "}
+        <SupportEmail subject="Demande relative à la vie privée" />{" "}
         à partir de l’adresse associée au compte et nous l’enverrons à cette adresse dans les 30 jours.
       </p>
       <p>
         <strong>Supprimer le compte.</strong> Écrivez à{" "}
-        <a href="mailto:support@cedartechsolutions.ca?subject=Demande%20de%20suppression%20de%20compte%20Radar">
-          support@cedartechsolutions.ca
-        </a>{" "}
+        <SupportEmail subject="Demande de suppression de compte Radar" />{" "}
         à partir de l’adresse associée au compte, ou utilisez le lien de suppression dans{" "}
         <strong>Compte et confidentialité</strong>. Le compte est fermé immédiatement, et ses
         renseignements sont conservés pendant 14 jours, puis supprimés définitivement. Si vous
@@ -250,7 +251,7 @@ export default function SupportFr() {
         fonctionner avec les lecteurs d’écran, la navigation au clavier seulement et le texte
         agrandi. Si quelque chose sur Radar est difficile à utiliser en raison d’un handicap ou
         avec une technologie d’assistance, écrivez à{" "}
-        <a href="mailto:support@cedartechsolutions.ca?subject=Accessibilit%C3%A9">support@cedartechsolutions.ca</a>{" "}
+        <SupportEmail subject="Accessibilité" />{" "}
         en indiquant «&nbsp;Accessibilité&nbsp;» dans l’objet, et précisez la page ou l’écran où vous
         étiez et ce que vous tentiez de faire. Nous répondons dans un délai de 5&nbsp;jours
         ouvrables. Sur demande, nous fournirons gratuitement toute information figurant sur Radar,
@@ -280,8 +281,27 @@ export default function SupportFr() {
         soit ne soit publié. Les restaurants ne peuvent pas encore revendiquer ni modifier leur
         propre page; le portail restaurant est accessible sur invitation seulement. Les demandes de
         retrait sont respectées — écrivez à{" "}
-        <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a> en
+        <SupportEmail /> en
         incluant le lien vers la fiche.
+      </p>
+
+      <h2 id="changes">11. Changements à Radar</h2>
+      <p>
+        Radar continue d’évoluer; il n’aura donc pas toujours l’apparence ni le fonctionnement
+        d’aujourd’hui. Nous ajoutons, modifions et retirons parfois des fonctionnalités, et certaines
+        idées sont encore en discussion parmi nos développeurs avant qu’une décision soit prise. Une
+        fonctionnalité dont vous avez entendu parler peut arriver plus tard, arriver sous une autre
+        forme ou ne jamais arriver.
+      </p>
+      <p>
+        Ce que vous avez accepté ne change pas en douce. Si nous apportons une modification
+        importante aux conditions, nous vous écrivons par courriel au moins 30 jours avant son
+        entrée en vigueur, comme le décrit{" "}
+        <ChromeLink href="/fr/terms#changes">l’article 17 des Conditions d’utilisation</ChromeLink>.
+      </p>
+      <p>
+        Si vous avez une question au sujet d’un changement, ou de ce qui s’en vient, écrivez à{" "}
+        <SupportEmail /> et nous nous ferons un plaisir de vous aider.
       </p>
     </article>
   );

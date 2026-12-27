@@ -7,6 +7,8 @@ import PublicPage from "../../PublicPage";
 import LegalToc from "../LegalToc";
 import SupportFr, { SUPPORT_FR_META } from "./SupportFr";
 import { SUPPORT_PHONE } from "../../business-contact";
+import PageHeader from "../../templates/PageHeader";
+import SupportEmail from "../../templates/SupportEmail";
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
   const { locale } = await params;
@@ -32,7 +34,7 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
 // app. Apple will not let us cancel that one on someone's behalf, and saying otherwise sends
 // people to a button that is not there.
 //
-// The contact address is support@cedartechsolutions.ca. radar.cheap publishes no MX
+// The contact address is the one in app/business-contact.ts. radar.cheap publishes no MX
 // records, so anything sent to an address at that domain bounces; the company domain is the
 // one that receives mail. There is one mailbox on it, so privacy requests come here too and
 // are sorted by subject line rather than by a second address that would have to exist first.
@@ -60,6 +62,7 @@ const SECTIONS = [
   ["data", "8. Your data and deleting your account"],
   ["accessibility", "9. Accessibility"],
   ["restaurants", "10. Restaurant owners"],
+  ["changes", "11. Changes to Radar"],
 ] as const;
 
 export default async function Support({ params }: { params: Promise<{ locale: string }> }) {
@@ -80,21 +83,23 @@ export default async function Support({ params }: { params: Promise<{ locale: st
   return (
     <PublicPage className="legal">
       <article lang="en">
-        <span className="kicker">SUPPORT</span>
-        <h1>Help with Radar</h1>
-        <p className="lead">
-          Radar is a listings app: it shows restaurant deals happening near you, with the days and
-          hours each one runs. If something is not working, or a listing is wrong, write to{" "}
-          <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a> and a person will read it.
-          The rest of this page answers the questions we are asked most often.
-        </p>
+        <PageHeader
+          kicker="SUPPORT"
+          title="Help with Radar"
+          lead={<>
+            Radar is a listings app: it shows restaurant deals happening near you, with the days and
+            hours each one runs. If something is not working, or a listing is wrong, write to{" "}
+            <SupportEmail /> and a person will read it.
+            The rest of this page answers the questions we are asked most often.
+          </>}
+        />
 
         <LegalToc sections={SECTIONS} />
 
         <h2 id="contact">1. Contact us</h2>
         <p>
           <strong>
-            <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a>
+            <SupportEmail />
           </strong>{" "}
           for anything at all — a bug, a question, a listing that is wrong, an account you cannot
           get into, or a charge you would like us to look at. We aim to answer within two business
@@ -237,7 +242,7 @@ export default async function Support({ params }: { params: Promise<{ locale: st
         <p>
           Every deal page carries a short control asking whether the listing was accurate. It is the
           fastest way to tell us something is off, and it is read. You can also send the link to{" "}
-          <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a>.
+          <SupportEmail />.
         </p>
         <p>
           To suggest a restaurant we do not list, use the suggestion form on the home page. If you
@@ -249,16 +254,12 @@ export default async function Support({ params }: { params: Promise<{ locale: st
         <p>
           <strong>Get a copy.</strong> To protect your account, a copy of everything held against it
           is sent only on request. Write to{" "}
-          <a href="mailto:support@cedartechsolutions.ca?subject=Privacy%20request">
-            support@cedartechsolutions.ca
-          </a>{" "}
+          <SupportEmail subject="Privacy request" />{" "}
           from the address on the account and we will send it to that address within 30 days.
         </p>
         <p>
           <strong>Delete the account.</strong> Write to{" "}
-          <a href="mailto:support@cedartechsolutions.ca?subject=Radar%20account%20deletion%20request">
-            support@cedartechsolutions.ca
-          </a>{" "}
+          <SupportEmail subject="Radar account deletion request" />{" "}
           from the address on the account, or use the deletion link in <strong>Account</strong>.
           The account is closed right away, and its information is kept for 14 days and then
           permanently deleted. If you change your mind, write to us within those 14 days and we
@@ -281,7 +282,7 @@ export default async function Support({ params }: { params: Promise<{ locale: st
           (WCAG) 2.2 at level AA, and we build them to work with screen readers, keyboard-only
           navigation and enlarged text. If something on Radar is hard to use with a disability or
           assistive technology, write to{" "}
-          <a href="mailto:support@cedartechsolutions.ca?subject=Accessibility">support@cedartechsolutions.ca</a>{" "}
+          <SupportEmail subject="Accessibility" />{" "}
           with &ldquo;Accessibility&rdquo; in the subject line, and say which page or screen you were
           on and what you were trying to do. We reply within 5 business days. On request, we will
           provide any information on Radar, including our Terms of Service and Privacy Policy, in an
@@ -306,8 +307,25 @@ export default async function Support({ params }: { params: Promise<{ locale: st
           offer or a correction, and it reaches us directly. Each one is checked against the source
           you give before anything is published. Restaurants cannot claim or edit their own page
           yet; the restaurant portal is by invitation only. Removal requests are honored — write to{" "}
-          <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a> and
+          <SupportEmail /> and
           include the link to the listing.
+        </p>
+
+        <h2 id="changes">11. Changes to Radar</h2>
+        <p>
+          Radar is still growing, so it will not always look or work the way it does today. We add,
+          adjust and sometimes retire features, and some ideas are still being discussed by our
+          developers before anything is decided. A feature you have heard about may arrive later,
+          arrive differently, or not arrive at all.
+        </p>
+        <p>
+          What you agreed to does not change quietly. If we make a material change to the terms, we
+          email you at least 30 days before it takes effect, as{" "}
+          <ChromeLink href={`/${locale}/terms#changes`}>section 17 of the Terms of Service</ChromeLink> describes.
+        </p>
+        <p>
+          If you have a question about a change, or about what is coming, email{" "}
+          <SupportEmail /> and we would be happy to help.
         </p>
       </article>
     </PublicPage>

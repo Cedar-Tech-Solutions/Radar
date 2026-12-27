@@ -8,6 +8,7 @@ import { GUIDES_PATH, cachedGuideCities, cityPath, type GuideCity } from "../../
 import ChromeLink from "../../ChromeLink";
 import PublicPage from "../../PublicPage";
 import { pageMetadata } from "../../siteMetadata";
+import PageHeader from "../../templates/PageHeader";
 
 // The link-in-bio page: the one address on Radar's TikTok, Instagram and other profiles.
 //
@@ -71,11 +72,7 @@ export default async function LinksPage({ params }: { params: Promise<{ locale: 
   return (
     <PublicPage className="legal links-page">
       <article>
-        <header className="links-hero">
-          <span className="kicker">{t("kicker")}</span>
-          <h1>{t("heading")}</h1>
-          <p className="links-intro">{t("intro")}</p>
-        </header>
+        <PageHeader className="links-hero" size="compact" kicker={t("kicker")} title={t("heading")} lead={t("intro")} />
 
         <ChromeLink href={`/${locale}`} className="links-primary">
           <Compass aria-hidden="true" size={22} />

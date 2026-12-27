@@ -4,6 +4,8 @@ import { pageMetadata } from "../../siteMetadata";
 import ChromeLink from "../../ChromeLink";
 import PublicPage from "../../PublicPage";
 import LegalToc from "../LegalToc";
+import PageHeader from "../../templates/PageHeader";
+import SupportEmail from "../../templates/SupportEmail";
 
 export const metadata = pageMetadata({
   alternates: englishOnlyAlternates("/age-suitability"),
@@ -53,14 +55,16 @@ export default async function AgeSuitability({ params }: { params: Promise<{ loc
   return (
     <PublicPage className="legal">
       <article lang="en">
-        <span className="kicker">AGE SUITABILITY</span>
-        <h1>Alcohol references and the control that hides them</h1>
-        <p className="lead">
-          Radar lists restaurant offers, and a large share of those offers are happy hours. The app
-          ships with a control that withholds every listing referencing alcohol, and that control is
-          the reason Radar is rated for ages 13 and up rather than 18 and up. This page describes
-          what the control does, precisely enough to be checked.
-        </p>
+        <PageHeader
+          kicker="AGE SUITABILITY"
+          title="Alcohol references and the control that hides them"
+          lead={<>
+            Radar lists restaurant offers, and a large share of those offers are happy hours. The app
+            ships with a control that withholds every listing referencing alcohol, and that control is
+            the reason Radar is rated for ages 13 and up rather than 18 and up. This page describes
+            what the control does, precisely enough to be checked.
+          </>}
+        />
 
         <LegalToc sections={SECTIONS} />
 
@@ -213,7 +217,7 @@ export default async function AgeSuitability({ params }: { params: Promise<{ loc
         <h2 id="contact">10. Contact</h2>
         <p>
           Questions about this page, or about anything described on it:{" "}
-          <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a>. See also our{" "}
+          <SupportEmail />. See also our{" "}
           <ChromeLink href={`/${locale}/terms`}>Terms of Service</ChromeLink> and{" "}
           <ChromeLink href={`/${locale}/privacy`}>Privacy Policy</ChromeLink>.
         </p>

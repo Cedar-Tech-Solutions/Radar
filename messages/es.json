@@ -1260,6 +1260,7 @@
     "copyright": "© {year} Radar. Todos los derechos reservados.",
     "operatedBy": "Radar es operado por Cedar Tech Solutions",
     "disclaimer": "Las ofertas cambian sin aviso. Confirma siempre la oferta con el restaurante antes de pedir o desplazarte.",
+    "changeNotice": "Radar sigue creciendo. Las funciones pueden cambiar, y algunas todavía se están debatiendo entre nuestros desarrolladores. ¿Preguntas? Escribe a <email></email> y con gusto te ayudaremos.",
     "columns": {
       "discover": {
         "title": "Descubrir",

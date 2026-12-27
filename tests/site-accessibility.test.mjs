@@ -187,7 +187,10 @@ test("the dashboard opens with the skip link, and its content column is the page
   assert.equal((page.match(/<main\b/g) || []).length, 1, "one <main>");
   assert.doesNotMatch(dashboard, /<main className="portal"|<section className="portal-main"/);
   // Before the data arrives, the loading and error cards are the content.
-  assert.equal((dashboard.match(/<main id=\{MAIN_CONTENT_ID\} tabIndex=\{-1\} className="portal-loading/g) || []).length, 2);
+  // Both come from the workspace templates, asked for as the page's <main> with the skip link's id.
+  assert.equal((dashboard.match(/<Workspace(?:Error|Loading) as="main" id=\{MAIN_CONTENT_ID\}/g) || []).length, 2);
+  const templates = read("app/templates/Workspace.tsx");
+  assert.equal((templates.match(/<Tag id=\{id\} tabIndex=\{id \? -1 : undefined\} className="portal-loading/g) || []).length, 2);
   // Nothing wraps it in a second <main> or a second header.
   for (const path of ["app/[locale]/dashboard/page.tsx", "app/[locale]/dashboard/[section]/page.tsx"]) assert.doesNotMatch(read(path), /<main\b|<SiteHeader/, path);
   // The phone rail still scrolls its active section into view, and the link keeps its own colours
@@ -555,7 +558,7 @@ test("the dashboard's states, examples and labels come from the catalogue", () =
 test("the dashboard's deletion request is an email in the reader's language", () => {
   const dashboard = read("app/[locale]/dashboard/sections/PrivacySection.tsx");
   assert.ok(!dashboard.includes("deletion%20request"), "the English subject is back");
-  assert.match(dashboard, /const deletionMailto = `mailto:support@cedartechsolutions\.ca\?subject=\$\{encodeURIComponent\(t\("account\.deletionEmailSubject"\)\)\}&body=\$\{encodeURIComponent\(t\("account\.deletionEmailBody", \{ email: p\.email \}\)\)\}`;/);
+  assert.match(dashboard, /const deletionMailto = `mailto:\$\{SUPPORT_EMAIL\}\?subject=\$\{encodeURIComponent\(t\("account\.deletionEmailSubject"\)\)\}&body=\$\{encodeURIComponent\(t\("account\.deletionEmailBody", \{ email: p\.email \}\)\)\}`;/);
   assert.match(dashboard, /<a href=\{deletionMailto\}>\{t\("account\.requestDeletion"\)\}<\/a>/);
   const en = messages("en").dashboard.account;
   for (const locale of LOCALES) {

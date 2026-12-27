@@ -2,6 +2,7 @@
 import { handleImageOptimization, DEFAULT_DEVICE_SIZES, DEFAULT_IMAGE_SIZES } from "vinext/server/image-optimization";
 import handler from "vinext/server/app-router-entry";
 import { env as startupEnv } from "cloudflare:workers";
+import { SUPPORT_EMAIL } from "../app/business-contact";
 import { expireDealsStatement } from "../app/deal-lifecycle";
 import { MATURE_COMMISSIONS_SQL, holdCutoffModifier } from "../app/affiliate-program";
 import { sweepStaffReminders } from "../app/staff-reminders";
@@ -267,7 +268,7 @@ export function securityTxt(url: URL, now = new Date()): string {
   const expires = new Date(now.getTime() + 182 * 86_400_000);
   expires.setUTCHours(0, 0, 0, 0);
   return [
-    "Contact: mailto:support@cedartechsolutions.ca",
+    `Contact: mailto:${SUPPORT_EMAIL}`,
     `Expires: ${expires.toISOString()}`,
     "Preferred-Languages: en, fr",
     `Canonical: https://${PRODUCTION_HOSTS.has(url.hostname) ? url.hostname : "radar.cheap"}/.well-known/security.txt`,

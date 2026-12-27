@@ -5,6 +5,7 @@ import { FileText, MapPin, MailX } from "lucide-react";
 import { Link } from "../../../../i18n/navigation";
 import { useApiErrorText, type ApiErrorBody } from "../../../api-error-text";
 import { consentState, type SectionProps } from "../dashboard-shared";
+import { SUPPORT_EMAIL } from "../../../business-contact";
 
 // What Radar keeps about the reader and the controls over it, together: how to get a copy of their
 // data, what is known about where they are, the alert-email consent and a way to withdraw it, and
@@ -24,8 +25,8 @@ export default function PrivacySection({ data, busy, mutate, reload }: SectionPr
   const [deletingAccount,setDeletingAccount] = useState(false),[deleteConfirm,setDeleteConfirm] = useState(""),[deleteError,setDeleteError] = useState(""),[deleting,setDeleting] = useState(false);
   // The deletion request is an email written in the reader's language: the subject names the
   // request and the body names the account, so support can act on it without asking which one.
-  const deletionMailto = `mailto:support@cedartechsolutions.ca?subject=${encodeURIComponent(t("account.deletionEmailSubject"))}&body=${encodeURIComponent(t("account.deletionEmailBody", { email: p.email }))}`;
-  const dataRequestMailto = `mailto:support@cedartechsolutions.ca?subject=${encodeURIComponent(t("account.dataRequestEmailSubject"))}&body=${encodeURIComponent(t("account.dataRequestEmailBody", { email: p.email }))}`;
+  const deletionMailto = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(t("account.deletionEmailSubject"))}&body=${encodeURIComponent(t("account.deletionEmailBody", { email: p.email }))}`;
+  const dataRequestMailto = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(t("account.dataRequestEmailSubject"))}&body=${encodeURIComponent(t("account.dataRequestEmailBody", { email: p.email }))}`;
   const subscribed = consent === "confirmed" || consent === "pending" || consent === "waitlisted";
   async function deleteAccount() {
     setDeleting(true); setDeleteError("");

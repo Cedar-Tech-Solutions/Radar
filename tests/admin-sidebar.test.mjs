@@ -90,8 +90,8 @@ test("every tab opens under its own name, not the last one in a chain", () => {
     assert.notEqual(tabTitleFor(tab), tabTitleFor("audit"), `"${tab}" is still wearing the audit log's name`);
     assert.notEqual(tabBlurbFor(tab), tabBlurbFor("audit"), `"${tab}" is still wearing the audit log's description`);
   }
-  assert.match(adminClient, /<h1>\{tabTitleFor\(tab\)\}<\/h1>/);
-  assert.match(adminClient, /<p>\{tabBlurbFor\(tab\)\}<\/p>/);
+  // The heading is the workspace template's (app/templates/Workspace.tsx), fed by the two lookups.
+  assert.match(adminClient, /<WorkspaceHeader[\s\S]*?title=\{tabTitleFor\(tab\)\}\s*intro=\{tabBlurbFor\(tab\)\}/);
   assert.ok(!/: "Audit log"\}/.test(adminClientAll), "the heading must not fall through to the audit log again");
 });
 

@@ -7,6 +7,8 @@ import PublicPage from "../../PublicPage";
 import LegalToc from "../LegalToc";
 import { PRIVACY_LAST_UPDATED, legalDate } from "../legal-meta";
 import PrivacyFr, { PRIVACY_FR_META } from "./PrivacyFr";
+import PageHeader from "../../templates/PageHeader";
+import SupportEmail from "../../templates/SupportEmail";
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
   const { locale } = await params;
@@ -130,14 +132,16 @@ export default async function Privacy({ params }: { params: Promise<{ locale: st
       {/* lang="en" because the prose is English under the Spanish <html lang> too: without it a
           screen reader on /es/privacy reads English words with Spanish pronunciation. */}
       <article lang="en">
-        <span className="kicker">LAST UPDATED {legalDate(PRIVACY_LAST_UPDATED, "en")}</span>
-        <h1>Privacy Policy</h1>
-        <p className="lead">
-          Radar helps people find nearby restaurant offers. This policy explains what information we
-          handle, why, who processes it on our behalf, how long we keep it, and the choices you
-          have. We do not sell personal information, we do not share it for cross-context
-          behavioral advertising, and we do not use it for third-party advertising of any kind.
-        </p>
+        <PageHeader
+          kicker={<>LAST UPDATED {legalDate(PRIVACY_LAST_UPDATED, "en")}</>}
+          title="Privacy Policy"
+          lead={<>
+            Radar helps people find nearby restaurant offers. This policy explains what information we
+            handle, why, who processes it on our behalf, how long we keep it, and the choices you
+            have. We do not sell personal information, we do not share it for cross-context
+            behavioral advertising, and we do not use it for third-party advertising of any kind.
+          </>}
+        />
 
         <LegalToc sections={SECTIONS} />
 
@@ -149,15 +153,13 @@ export default async function Privacy({ params }: { params: Promise<{ locale: st
           describe: the app can ask the operating system for your location, and it can register for
           push notifications. Cedar Tech Solutions is responsible for the personal information
           described here (its &ldquo;controller&rdquo;) and can be reached at{" "}
-          <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a>. Your use of Radar is also
+          <SupportEmail />. Your use of Radar is also
           governed by our <ChromeLink href={`/${locale}/terms`}>Terms of Service</ChromeLink>.
         </p>
         <p>
           <strong>Privacy Officer.</strong> The person in charge of the protection of personal
           information at Cedar Tech Solutions is our Privacy Officer. They can be reached at{" "}
-          <a href="mailto:support@cedartechsolutions.ca?subject=Attention%3A%20Privacy%20Officer">
-            support@cedartechsolutions.ca
-          </a>
+          <SupportEmail subject="Attention: Privacy Officer" />
           , with &ldquo;Attention: Privacy Officer&rdquo; in the subject line. See{" "}
           <a href="#contact">Contact and Privacy Officer</a>.
         </p>
@@ -523,7 +525,7 @@ export default async function Privacy({ params }: { params: Promise<{ locale: st
         </p>
         <p>
           To make a request, write to our Privacy Officer at{" "}
-          <a href="mailto:support@cedartechsolutions.ca?subject=Privacy%20request">support@cedartechsolutions.ca</a>{" "}
+          <SupportEmail subject="Privacy request" />{" "}
           from the address on your account, with &ldquo;privacy request&rdquo; in the subject line. We
           answer within 30 days (45 days for the US state rights in{" "}
           <a href="#us-states">section 14</a>), and may need to verify your identity first, usually by
@@ -615,7 +617,7 @@ export default async function Privacy({ params }: { params: Promise<{ locale: st
           not knowingly collect personal information from anyone younger. If we learn that an account
           belongs to someone under 14, we delete it. If you believe a child has provided us
           information, write to{" "}
-          <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a> and we will delete it.
+          <SupportEmail /> and we will delete it.
         </p>
 
         <h2 id="changes">16. Changes to this policy</h2>
@@ -629,7 +631,7 @@ export default async function Privacy({ params }: { params: Promise<{ locale: st
         <h2 id="contact">17. Contact and Privacy Officer</h2>
         <p>
           Privacy questions, data requests, complaints, and everything else go to{" "}
-          <a href="mailto:support@cedartechsolutions.ca">support@cedartechsolutions.ca</a>. For the
+          <SupportEmail />. For the
           Privacy Officer, put &ldquo;Attention: Privacy Officer&rdquo; in the subject line. A person
           reads every message.
         </p>

@@ -11,6 +11,7 @@ import { getSiteOrigin, pageMetadata } from "../../../../siteMetadata";
 import { dealPageTitle } from "../../../../deal-meta";
 import { BrowseLinks, DealList, cityLabel, itemListJson } from "../../CityGuide";
 import ShareGuide from "../../ShareGuide";
+import PageHeader from "../../../../templates/PageHeader";
 
 export const dynamic = "force-dynamic";
 
@@ -59,14 +60,18 @@ export default async function CityTopicPage({ params }: { params: Promise<{ loca
     <PublicPage className="legal city-page city-guide">
       <article lang="en">
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: itemListJson(origin, city, `${city.name} ${topic.label}`, deals, slug) }} />
-        <header className="city-hero" data-card-place={cityLabel(city)} data-card-heading={`${city.name} ${topic.label}`}>
-          <nav className="city-crumbs" aria-label="Breadcrumb">
+        <PageHeader
+          className="city-hero"
+          data-card-place={cityLabel(city)}
+          data-card-heading={`${city.name} ${topic.label}`}
+          crumbs={<nav className="city-crumbs" aria-label="Breadcrumb">
             <ChromeLink href={`/en${cityPath(city)}`}>{cityLabel(city)} guide</ChromeLink>
-          </nav>
-          <h1>{city.name} {topic.label}</h1>
-          <p className="lead">
+          </nav>}
+          title={<>{city.name} {topic.label}</>}
+          lead={<>
             {deals.length} {topic.label} at {restaurants} {city.name} restaurants, each with the days and hours it runs.
-          </p>
+          </>}
+        >
           <ul className="city-stats" aria-label={`${city.name} ${topic.label} at a glance`}>
             <li><b>{deals.length}</b> deals</li>
             <li><b>{restaurants}</b> restaurants</li>
@@ -77,7 +82,7 @@ export default async function CityTopicPage({ params }: { params: Promise<{ loca
             <ChromeLink href={`/en${cityPath(city)}`} className="city-cta-secondary">All {city.name} deals</ChromeLink>
             <ShareGuide title={`${city.name} ${topic.label}`} path={`/en${cityPath(city, slug)}`} />
           </div>
-        </header>
+        </PageHeader>
 
         <section className="city-section" aria-label={`${city.name} ${topic.label}`}>
           <DealList city={city} deals={deals} showCategory={mixed} />

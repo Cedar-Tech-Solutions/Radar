@@ -33,7 +33,6 @@ import { formatRole, ROLE_DESCRIPTIONS } from "../../permissions";
 import CardMedia from "../../CardMedia";
 import BrandLogo from "../../BrandLogo";
 import RadarMark from "../../RadarMark";
-import RadarScan from "../../RadarScan";
 import CommandPalette, { type Command } from "../../CommandPalette";
 import { adminNavGroups, adminTabs, canOpenTab, groupNavLinks, tabBlurbFor, tabPath, tabTitleFor, type AdminTab } from "./sections";
 import type { ActionErrorBody, AdminActionPayload, AdminData, AdminDeal, ConfirmDialogState } from "./types";
@@ -62,6 +61,7 @@ import SponsorshipsTab from "./tabs/SponsorshipsTab";
 import DirectoryTab from "./tabs/DirectoryTab";
 import AdministrationTab from "./tabs/AdministrationTab";
 import DeveloperTab from "./tabs/DeveloperTab";
+import { WorkspaceError, WorkspaceFooter, WorkspaceHeader, WorkspaceLoading, WorkspaceNotice } from "../../templates/Workspace";
 
 // THE STAFF WORKSPACE'S SHELL.
 // Loading, the sidebar, the header, the summary strip, the notice, the shared dialogs and the deal
@@ -371,16 +371,10 @@ export default function AdminClient({ initialTab }: { initialTab: string }) {
   ]);
   if (error)
     return (
-      <div className="portal-loading portal-error">
-        <ShieldCheck />
-        <h1>Workspace unavailable.</h1>
-        <p>{error}</p>
-        <button onClick={load}>Try again</button>
-        <Link prefetch={false} href="/">Back to deals</Link>
-      </div>
+      <WorkspaceError icon={<ShieldCheck />} title="The staff workspace didn’t load." message={error} onRetry={load} exit={<Link prefetch={false} href="/">Back to deals</Link>} />
     );
   if (!data || !workspace)
-    return <div className="portal-loading"><div className="portal-loading-body"><RadarScan /><p>Opening the staff workspace…</p></div></div>;
+    return <WorkspaceLoading label="Opening the staff workspace…" />;
   return (
     <AdminWorkspaceContext.Provider value={workspace}>
       <main
@@ -440,37 +434,24 @@ export default function AdminClient({ initialTab }: { initialTab: string }) {
           {!sidebar.collapsed && <SidebarResizer width={sidebar.width} onWidth={sidebar.setWidth} />}
         </aside>
         <section className="portal-main">
-          <header>
-            <div>
-              <span className="kicker">{(adminNavGroups.find((group) => (group.tabs as readonly string[]).includes(tab))?.label || "Staff workspace").toUpperCase()}</span>
-              {/* Both of these were a chain of ternaries ending in `: "Audit log"`, so every tab
-                  added after the chain was written — affiliates, growth, the handbook itself —
-                  opened under the audit log's name and description. A lookup cannot fall through. */}
-              <h1>{tabTitleFor(tab)}</h1>
-              <p>{tabBlurbFor(tab)}</p>
-            </div>
-            <div className="admin-identity">
-              <ShieldCheck />
-              <div>
-                <b>{data.currentUser?.name || data.currentUser?.email || "Administrator"}</b>
-                <small title={ROLE_DESCRIPTIONS[data.currentUser?.role as keyof typeof ROLE_DESCRIPTIONS] || undefined}>{formatRole(data.currentUser?.role || "admin")} · Protected workspace</small>
+          {/* The title and the line under it were a chain of ternaries ending in `: "Audit log"`, so
+              every tab added after the chain was written — affiliates, growth, the handbook itself —
+              opened under the audit log's name and description. A lookup cannot fall through. */}
+          <WorkspaceHeader
+            kicker={(adminNavGroups.find((group) => (group.tabs as readonly string[]).includes(tab))?.label || "Staff workspace").toUpperCase()}
+            title={tabTitleFor(tab)}
+            intro={tabBlurbFor(tab)}
+            aside={
+              <div className="admin-identity">
+                <ShieldCheck />
+                <div>
+                  <b>{data.currentUser?.name || data.currentUser?.email || "Administrator"}</b>
+                  <small title={ROLE_DESCRIPTIONS[data.currentUser?.role as keyof typeof ROLE_DESCRIPTIONS] || undefined}>{formatRole(data.currentUser?.role || "admin")} · Protected workspace</small>
+                </div>
               </div>
-            </div>
-          </header>
-          {/* The live region is always mounted: screen readers skip a role="status" that arrives
-              already holding its text, which is how every notice here used to appear. */}
-          <div className="sr-only" role="status" aria-live="polite">{notice}</div>
-          {notice && (
-            <div className="admin-notice">
-              {notice}
-              <button
-                aria-label="Dismiss notification"
-                onClick={() => setNotice("")}
-              >
-                ×
-              </button>
-            </div>
-          )}
+            }
+          />
+          <WorkspaceNotice notice={notice} onDismiss={() => setNotice("")} />
           {!shown && (
             <StatePanel kind="error" title="This section is not part of your role.">
               Ask an owner or admin if you need it. Everything you can open is in the sidebar.
@@ -508,6 +489,7 @@ export default function AdminClient({ initialTab }: { initialTab: string }) {
               who escalates it correctly instead of guessing. The only thing permissions decide
               here is the order. */}
           {shown === "help" && <HandbookTab />}
+          <WorkspaceFooter />
         </section>
         {editorSeed && <DealEditor key={editorSeed.key} initial={editorSeed.deal} onClose={closeEditor} />}
         {confirmDialog && (
