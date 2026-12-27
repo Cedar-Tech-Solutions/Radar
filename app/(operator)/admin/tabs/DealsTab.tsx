@@ -23,8 +23,9 @@ import {
   ENDED_STATUSES, dealGeoPlace, dealPlaceLabel, inventoryLink, isEndedStatus, placeless, searchTermForDealId,
 } from "../deal-inventory";
 import type { AdminData, AdminDeal } from "../types";
-import { EMPTY_GEO, GeoFilter, PanelHeader, StatePanel, geoFromSearch, geoIsSet, matchesGeo, type GeoFilterValue } from "../ui";
+import { EMPTY_GEO, GeoFilter, StatePanel, geoFromSearch, geoIsSet, matchesGeo, type GeoFilterValue } from "../ui";
 import { useListScope, useTabState, useWorkspace } from "../workspace";
+import { Card, CardHead } from "../../../templates/Card";
 
 type DealsTabProps = { tab: string };
 /** location_scope comes back on every deals row (SELECT d.*), though AdminDeal does not name it. */
@@ -231,19 +232,19 @@ function DealInventory({ tab, search }: DealsTabProps & { search: string }) {
   const lifecycleBlocked = !canPublishDeals ? "Your role does not include changing a deal's status." : null;
   return (
     <>
-      <section className="portal-card sw-inventory">
+      <Card className="sw-inventory">
         {ended ? (
-          <PanelHeader title="Deals the public no longer sees">
+          <CardHead title="Deals the public no longer sees">
             Expired deals ended on their own when their end date passed. Archived deals were retired by staff, and paused
             deals were taken down for now. None of them appear in search, alerts or the map. Check here before re-adding an
             offer, and to bring one back: edit its dates or details, then move it to drafts so it is checked again in Draft
             review, or publish a paused deal straight away.
-          </PanelHeader>
+          </CardHead>
         ) : (
-          <PanelHeader title="Every deal Radar holds">
+          <CardHead title="Every deal Radar holds">
             Search, filter by place and status, and manage one deal at a time: edit, preview, verify, sponsor, publish or pause.
             The first 500 deals are loaded; a search asks the server for the rest.
-          </PanelHeader>
+          </CardHead>
         )}
         {!ended && quality && (
           <div className="quality-grid deal-status-strip">
@@ -491,7 +492,7 @@ function DealInventory({ tab, search }: DealsTabProps & { search: string }) {
           </div>
         )}
         <Pager paged={dealPage} noun="deal" onPage={setPageFor(tab, dealReset)} />
-      </section>
+      </Card>
       {marketDialog && (
         <MarketPauseDialog
           city={marketDialog}

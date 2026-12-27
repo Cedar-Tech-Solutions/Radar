@@ -6,6 +6,7 @@ import { Link } from "../../../../i18n/navigation";
 import { useApiErrorText, type ApiErrorBody } from "../../../api-error-text";
 import { consentState, type SectionProps } from "../dashboard-shared";
 import { SUPPORT_EMAIL } from "../../../business-contact";
+import { Card, CardHead } from "../../../templates/Card";
 
 // What Radar keeps about the reader and the controls over it, together: how to get a copy of their
 // data, what is known about where they are, the alert-email consent and a way to withdraw it, and
@@ -42,14 +43,14 @@ export default function PrivacySection({ data, busy, mutate, reload }: SectionPr
   }
   async function stopEmail() { if (await mutate({action:"revoke_email_consent"},t("privacy.emailStopped"))) await reload(); }
   return <>
-    <section className="portal-card"><div className="portal-card-head"><div><span className="kicker">{t("privacy.kicker")}</span><h2>{t("privacy.heading")}</h2></div></div>
+    <Card><CardHead kicker={t("privacy.kicker")} title={t("privacy.heading")} />
       <div className="dash-privacy-row"><FileText aria-hidden="true"/><div><b>{t("privacy.downloadTitle")}</b><p>{t("privacy.downloadBody")}</p></div><a className="primary" href={dataRequestMailto}>{t("account.downloadData")}</a></div>
       <div className="dash-privacy-row"><MapPin aria-hidden="true"/><div><b>{t("privacy.locationTitle")}</b><p>{t("privacy.locationBody",{count:data.locations?.length || 0})}</p></div><Link href="/dashboard/areas">{t("privacy.locationCta")}</Link></div>
       <div className="dash-privacy-row"><MailX aria-hidden="true"/><div><b>{t("privacy.emailTitle")} <span className={`status ${consent === "confirmed" ? "on" : ""}`}>{t(`alerts.consentStatus.${consentState(consent)}`)}</span></b><p>{subscribed ? t("privacy.emailBodySubscribed") : t("privacy.emailBodyNone")}</p></div>{subscribed ? <button type="button" disabled={busy === "revoke_email_consent"} onClick={stopEmail}>{t("privacy.emailStop")}</button> : <Link href="/dashboard/alerts">{t("privacy.emailManage")}</Link>}</div>
       <div className="account-legal-links"><Link href="/privacy">{t("account.privacyPolicy")}</Link><Link href="/terms">{t("account.termsOfService")}</Link></div>
-    </section>
-    <section className="portal-card"><div className="portal-card-head"><div><h2>{t("account.deleteAccount")}</h2><p className="dash-card-note">{t("privacy.deleteNote")}</p></div>{!deletingAccount && <button type="button" className="danger" onClick={() => { setDeleteConfirm(""); setDeleteError(""); setDeletingAccount(true); }}>{t("account.deleteAccount")}</button>}</div>
+    </Card>
+    <Card><CardHead title={t("account.deleteAccount")} actions={!deletingAccount && <button type="button" className="danger" onClick={() => { setDeleteConfirm(""); setDeleteError(""); setDeletingAccount(true); }}>{t("account.deleteAccount")}</button>}>{t("privacy.deleteNote")}</CardHead>
       {/* What goes is said before it goes, because nobody can look afterwards. A web subscription is canceled by the server first; an App Store one only its subscriber can cancel, which is why it is named. Typing DELETE, not a second click: a word has to be meant. */}{deletingAccount && <div className="cancel-survey delete-account"><h3>{t("account.deleteTitle")}</h3><p>{t("account.deleteBody")}</p><p>{t("account.deleteSubscription")}</p><label className="wide">{t("account.deleteConfirmLabel")}<input value={deleteConfirm} onChange={(event) => setDeleteConfirm(event.target.value)} autoComplete="off" autoCapitalize="characters" spellCheck={false} aria-describedby="delete-account-error"/></label><p id="delete-account-error" className="field-error" role="alert">{deleteError}</p><div className="cancel-actions"><button type="button" className="primary" onClick={() => setDeletingAccount(false)}>{t("account.deleteKeep")}</button><button type="button" className="danger" disabled={deleteConfirm.trim().toUpperCase() !== "DELETE" || deleting} onClick={deleteAccount}>{deleting ? t("account.deleteWorking") : t("account.deleteConfirm")}</button></div><p className="billing-note">{t("account.deleteByEmail")} <a href={deletionMailto}>{t("account.requestDeletion")}</a></p></div>}
-    </section>
+    </Card>
   </>;
 }

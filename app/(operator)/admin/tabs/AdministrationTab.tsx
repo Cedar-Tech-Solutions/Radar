@@ -6,9 +6,10 @@ import { formatRole } from "../../../permissions";
 import type { AdminOwnerApproval } from "../types";
 import { Pager, pageRows } from "../../ListScope";
 import { useListScope, useWorkspace } from "../workspace";
-import { PanelHeader, StaffTime, StatePanel } from "../ui";
+import { StaffTime, StatePanel } from "../ui";
 import { RolesGrid } from "../RolesGrid";
 import { FinancePanels } from "../FinancePanels";
+import { Card, CardHead } from "../../../templates/Card";
 
 // THE ADMIN SECTION.
 // The workspace's controls over itself, in one place: requests waiting for an owner, the role
@@ -61,11 +62,11 @@ export default function AdministrationTab() {
 
   return (
     <>
-      <section className="portal-card sw-admin">
-        <PanelHeader title="Owner approvals" actions={<Audience who="owner" />}>
+      <Card className="sw-admin">
+        <CardHead title="Owner approvals" actions={<Audience who="owner" />}>
           Pausing or archiving a whole market, deleting a sponsorship, paying an affiliate and changing an operator switch need an owner.
           {isOwner ? " Anyone else who asks lands here; approving runs it exactly as it was asked, under your name." : " When you ask for one, it waits here until an owner decides."}
-        </PanelHeader>
+        </CardHead>
         {!pending.length ? (
           <StatePanel kind="empty" title={isOwner ? "Nothing is waiting for you." : "You have no requests waiting."}>
             Requests appear here as soon as someone asks for one of these actions.
@@ -127,16 +128,16 @@ export default function AdministrationTab() {
             <Pager paged={decidedPage} noun="decision" onPage={setPageFor("approvals.decided")} />
           </details>
         )}
-      </section>
+      </Card>
 
       {/* Owners and admins read the presets; only an owner can change them (set_role_permission). */}
       {isAdminPlus ? <RolesGrid /> : null}
 
       {canManageFinance ? (
         <section className="sw-admin-finance">
-          <PanelHeader title="Revenue and subscriptions" actions={<Audience who="finance" />}>
+          <CardHead title="Revenue and subscriptions" actions={<Audience who="finance" />}>
             Revenue, subscription movement, the affiliate program, why people cancel, plan switches, retention and comped accounts.
-          </PanelHeader>
+          </CardHead>
           <FinancePanels />
         </section>
       ) : null}

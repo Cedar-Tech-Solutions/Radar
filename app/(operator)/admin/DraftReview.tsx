@@ -7,6 +7,7 @@ import { EMPTY_GEO, GeoFilter, StatePanel, countryName, geoFromSearch, geoIsSet,
 import { useTabState, useWorkspace } from "./workspace";
 import { LIST_PAGE_SIZE, Pager, pageRows } from "../ListScope";
 import { describeWindows } from "../../schedule-text";
+import { Card } from "../../templates/Card";
 import {
   DRAFT_BLOCKER_TEXT, DRAFT_SKIP_TEXT, draftReadiness, nextDraftAfter,
   type DraftReadiness, type DraftReviewRow, type DraftSkipReason,
@@ -211,17 +212,17 @@ export default function DraftReview({
 
   if (!drafts.length) {
     return (
-      <section className="portal-card sw-drafts" aria-labelledby="draft-review-title">
+      <Card className="sw-drafts" aria-labelledby="draft-review-title">
         <h2 id="draft-review-title" className="sr-only">Draft review</h2>
         <StatePanel kind="empty" title="No drafts are waiting">
           Every draft has been published or archived. New ones arrive from the daily research and from converted suggestions.
         </StatePanel>
-      </section>
+      </Card>
     );
   }
 
   return (
-    <section className="portal-card sw-drafts" aria-labelledby="draft-review-title">
+    <Card className="sw-drafts" aria-labelledby="draft-review-title">
       <header className="sw-panel-head">
         <div>
           <h2 id="draft-review-title">{drafts.length} draft{drafts.length === 1 ? "" : "s"} waiting for a decision</h2>
@@ -340,7 +341,7 @@ export default function DraftReview({
           )}
         </div>
       )}
-    </section>
+    </Card>
   );
 }
 

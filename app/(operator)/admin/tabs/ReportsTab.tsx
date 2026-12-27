@@ -5,9 +5,10 @@ import { ListCount, ListToolbar, listCountLabel, Pager, pageRows, selectRows } f
 import { isOpenReport, questionsDeal } from "../../../accuracy-reports";
 import { sqlDate } from "../format";
 import type { AdminReport } from "../types";
-import { EMPTY_GEO, GeoFilter, geoIsSet, matchesGeo, PanelHeader, StaffTime, StatePanel, type GeoFilterValue } from "../ui";
+import { EMPTY_GEO, GeoFilter, geoIsSet, matchesGeo, StaffTime, StatePanel, type GeoFilterValue } from "../ui";
 import { useListScope, useTabState, useWorkspace } from "../workspace";
 import { DecisionNote } from "./DecisionNote";
+import { Card, CardHead } from "../../../templates/Card";
 
 // Readers telling Radar a deal is wrong or over (app/api/reports/route.ts). The work is on the deal;
 // the report is the record of what was found. Every rule below is also enforced by the server's
@@ -90,13 +91,13 @@ export default function ReportsTab() {
   }
 
   return (
-    <section className="portal-card sw-reports">
-      <PanelHeader
+    <Card className="sw-reports">
+      <CardHead
         title="Accuracy reports"
         actions={<span className="status">{navCounts.openReports} need action</span>}
       >
         Readers telling us a deal has ended or is wrong. Check the deal against its source, fix the deal, then close the report with what you found.
-      </PanelHeader>
+      </CardHead>
       <ListToolbar query={listQueryFor("reports")} onQuery={setListQueryFor("reports")} placeholder="Search by deal, restaurant, note or resolution" label="Search reports">
         <label className="sw-filter">
           <span>Status</span>
@@ -226,6 +227,6 @@ export default function ReportsTab() {
           <Pager paged={reportPage} noun="report" onPage={setPageFor("reports", reportReset)} />
         </>
       )}
-    </section>
+    </Card>
   );
 }

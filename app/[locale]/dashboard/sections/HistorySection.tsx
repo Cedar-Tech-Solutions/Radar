@@ -6,6 +6,7 @@ import { Link } from "../../../../i18n/navigation";
 import { deliveryState, deliveryTone } from "../../../delivery-history";
 import { HISTORY_ROWS, historyRows } from "../../../plan-limits";
 import { Empty, ProUpsell, When, type EmailDelivery, type SectionProps } from "../dashboard-shared";
+import { Card, CardHead } from "../../../templates/Card";
 
 type Filter = "all" | "good" | "issues";
 
@@ -23,12 +24,12 @@ export default function HistorySection({ data, pro }: SectionProps) {
   });
   // The upsell is said once, where it is true: under a list that has reached the Free window.
   const atWindow = !pro && deliveries.length >= historyRows(false);
-  return <section className="portal-card"><div className="portal-card-head"><div><span className="kicker">{t("history.kicker")}</span><h2>{t("history.heading")}</h2></div>{pro ? <a className="primary" href="/api/user/history/export">{t("history.exportCsv")}</a> : <Link className="pro-locked-action purchase-cta" href="/pro" title={t("history.exportLockTitle")}><Lock/>{t("history.exportCsv")}</Link>}</div>{/* eslint-disable-line @next/next/no-html-link-for-pages -- the export link is a downloadable API response, not an app page; Link would let Next prefetch it on hover and needlessly trigger the export */}
+  return <Card><CardHead kicker={t("history.kicker")} title={t("history.heading")} actions={pro ? <a className="primary" href="/api/user/history/export">{t("history.exportCsv")}</a> : <Link className="pro-locked-action purchase-cta" href="/pro" title={t("history.exportLockTitle")}><Lock/>{t("history.exportCsv")}</Link>} />{/* eslint-disable-line @next/next/no-html-link-for-pages -- the export link is a downloadable API response, not an app page; Link would let Next prefetch it on hover and needlessly trigger the export */}
     {!!deliveries.length && <div className="dash-filters" role="group" aria-label={t("filters.label")}><label>{t("filters.status")}<select value={filter} onChange={(event) => setFilter(event.target.value as Filter)}><option value="all">{t("history.filterAll")}</option><option value="good">{t("history.filterDelivered")}</option><option value="issues">{t("history.filterIssues")}</option></select></label><p className="dash-count" aria-live="polite">{filter === "all" ? t("history.count",{count:deliveries.length,limit:historyRows(pro)}) : t("filters.showing",{shown:shown.length,total:deliveries.length})}</p></div>}
     <div className="audit-list delivery-list">{shown.map((delivery) => <DeliveryRow key={delivery.id} delivery={delivery}/>)}{!deliveries.length && <Empty title={t("history.emptyTitle")} message={t("history.emptyMessage")} action={<Link href="/dashboard/alerts">{t("history.setUpAlerts")}</Link>}/>}{!!deliveries.length && !shown.length && <p className="dash-card-note">{t("history.noneMatch")}</p>}</div>
     {!!deliveries.length && <p className="delivery-note">{t("history.approximate")}</p>}
     {atWindow && <ProUpsell icon={Clock3} title={t("history.freeTierTitle",{free:HISTORY_ROWS.free})} body={t("history.freeTierBody",{pro:HISTORY_ROWS.pro})} cta={t("areas.upgrade")}/>}
-  </section>;
+  </Card>;
 }
 
 function DeliveryRow({delivery}:{delivery:EmailDelivery}) {

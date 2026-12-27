@@ -6,6 +6,7 @@ import ChromeLink from "../../../ChromeLink";
 import { useApiErrorText, type ApiErrorBody } from "../../../api-error-text";
 import { isOpenReport } from "../../../accuracy-reports";
 import { Empty, SectionLoading, When } from "../dashboard-shared";
+import { Card, CardHead } from "../../../templates/Card";
 
 interface Suggestion { reference: string | null; restaurant: string; deal: string; status: string; reason: string | null; created_at: string; updated_at: string | null }
 interface Report { id: number; category: string; status: string; created_at: string; resolved_at: string | null; deal: { id: string; slug: string | null; title: string | null; restaurant: string | null } }
@@ -46,7 +47,7 @@ export default function ContributionsSection() {
   const suggestions = (state?.suggestions || []).filter((row) => stage === "all" || (stage === "open") === openSuggestion(row.status));
   const reports = (state?.reports || []).filter((row) => stage === "all" || (stage === "open") === isOpenReport(row.status));
   const total = (state?.suggestions.length || 0) + (state?.reports.length || 0);
-  return <section className="portal-card"><div className="portal-card-head"><div><span className="kicker">{t("contributions.kicker")}</span><h2>{t("contributions.heading")}</h2></div><ChromeLink href="/?suggest=1">{t("contributions.suggestCta")}</ChromeLink></div>
+  return <Card><CardHead kicker={t("contributions.kicker")} title={t("contributions.heading")} actions={<ChromeLink href="/?suggest=1">{t("contributions.suggestCta")}</ChromeLink>} />
     <p className="field-error" role="alert">{error}</p>
     {error && <button type="button" onClick={load}>{t("tryAgain")}</button>}
     {!state && !error && <SectionLoading/>}
@@ -58,5 +59,5 @@ export default function ContributionsSection() {
     {state && kind !== "reports" && !!state.suggestions.length && <><h3 className="preferences-subhead">{t("contributions.suggestionsHeading")}</h3><div className="audit-list dash-contributions">{suggestions.map((row, index) => { const status = suggestionState(row.status); return <article key={row.reference || index}><Lightbulb aria-hidden="true"/><div><b>{row.restaurant}</b><p>{row.deal}</p><small>{row.reference ? `${row.reference} · ` : ""}{t("contributions.sent")} <When stamp={row.created_at}/></small>{row.reason && <p className="dash-reason"><b>{t("contributions.reasonLabel")}</b> {row.reason}</p>}{status === "needs_information" && <p className="dash-reason">{t("contributions.needsInformation")}</p>}</div><span className={`status ${status === "approved" ? "on" : ""}`}>{t(`contributions.suggestionState.${status}`)}</span></article>; })}{!suggestions.length && <p className="dash-card-note">{t("contributions.noneMatch")}</p>}</div></>}
     {state && kind !== "suggestions" && !!state.reports.length && <><h3 className="preferences-subhead">{t("contributions.reportsHeading")}</h3><div className="audit-list dash-contributions">{reports.map((row) => { const open = isOpenReport(row.status); const category = REPORT_CATEGORIES.includes(row.category) ? row.category : "other"; return <article key={row.id}><Flag aria-hidden="true"/><div><b>{row.deal.slug ? <ChromeLink href={`/deals/${encodeURIComponent(row.deal.slug)}`}>{row.deal.restaurant || row.deal.title}</ChromeLink> : (row.deal.restaurant || row.deal.title || t("contributions.removedDeal"))}</b><p>{t(`contributions.category.${category}`)}</p><small>{t("contributions.sent")} <When stamp={row.created_at}/></small></div><span className={`status ${open ? "" : "on"}`}>{open ? t("contributions.reportState.open") : row.status === "rejected" ? t("contributions.reportState.rejected") : t("contributions.reportState.resolved")}</span></article>; })}{!reports.length && <p className="dash-card-note">{t("contributions.noneMatch")}</p>}</div></>}
     {state && !!total && <p className="dash-card-note">{t("contributions.footnote")}</p>}
-  </section>;
+  </Card>;
 }

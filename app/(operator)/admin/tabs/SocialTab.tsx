@@ -1,8 +1,9 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ImagePlus, Images, X } from "lucide-react";
-import { PanelHeader, StatePanel } from "../ui";
+import { StatePanel } from "../ui";
 import { useTabState } from "../workspace";
+import { Card, CardHead } from "../../../templates/Card";
 
 // Social slides: turns live deals into 1080×1350 carousel images for TikTok and Instagram.
 //
@@ -396,10 +397,10 @@ export default function SocialTab() {
 
   return (
     <>
-      <section className="portal-card sw-social">
-        <PanelHeader title="1. Pick the deals">
+      <Card className="sw-social">
+        <CardHead title="1. Pick the deals">
           Live deals for a city, exactly as visitors see them. Choose up to {MAX_SLIDES}; the order you pick them in is the slide order.
-        </PanelHeader>
+        </CardHead>
         <form className="sw-social-controls" onSubmit={(event) => { event.preventDefault(); void load(cityInput); }}>
           <div className="sw-social-field">
             <label htmlFor="social-city">City</label>
@@ -455,13 +456,13 @@ export default function SocialTab() {
             })}
           </ul>
         )}
-      </section>
+      </Card>
 
       {slides.length > 0 && slide && (
-        <section className="portal-card sw-social">
-          <PanelHeader title="2. Edit, add photos, export" actions={<button type="button" className="primary" onClick={exportAll}><Images size={16} aria-hidden="true" /> Export all slides</button>}>
+        <Card className="sw-social">
+          <CardHead title="2. Edit, add photos, export" actions={<button type="button" className="primary" onClick={exportAll}><Images size={16} aria-hidden="true" /> Export all slides</button>}>
             Your own photos from the venue work best. A restaurant&apos;s photo needs the restaurant&apos;s OK before it goes in an advert.
-          </PanelHeader>
+          </CardHead>
           <div className="sw-social-strip" role="tablist" aria-label="Slides">
             {slides.map((item, index) => (
               <button key={item.key} type="button" role="tab" aria-selected={index === safeCurrent} className={index === safeCurrent ? "active" : undefined} onClick={() => setCurrent(index)}>
@@ -524,14 +525,14 @@ export default function SocialTab() {
             </div>
             <canvas ref={preview} width={W} height={H} className="sw-social-canvas" aria-label={`Preview of slide ${safeCurrent + 1}`} />
           </div>
-        </section>
+        </Card>
       )}
 
       {exported.length > 0 && (
-        <section className="portal-card">
-          <PanelHeader title="3. Save the images">
+        <Card>
+          <CardHead title="3. Save the images">
             Full size, 1080×1350. Right-click and choose Save Image, or long-press on a phone. Post them in order as an Instagram carousel or a TikTok photo post.
-          </PanelHeader>
+          </CardHead>
           <div className="sw-social-export">
             {exported.map((src, index) => (
               <a key={index} href={src} download={`radar-${loadedCity.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${String(index + 1).padStart(2, "0")}.png`}>
@@ -541,7 +542,7 @@ export default function SocialTab() {
               </a>
             ))}
           </div>
-        </section>
+        </Card>
       )}
     </>
   );

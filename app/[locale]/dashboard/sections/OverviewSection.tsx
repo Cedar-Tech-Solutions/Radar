@@ -6,6 +6,7 @@ import { Link } from "../../../../i18n/navigation";
 import { isPaused, isPaymentFailing } from "../../../entitlement";
 import { FREE_AREA_LIMIT } from "../../../plan-limits";
 import { alertDaysOf, DealList, formatDay, type NotificationPreference, type PublicDeal, type SectionProps } from "../dashboard-shared";
+import { Card, CardHead } from "../../../templates/Card";
 
 // The overview answers two questions and nothing else: is anything waiting on me, and what is near
 // me. It used to open on four stat tiles and a seven-day strip that restated the alerts tile, then
@@ -35,7 +36,7 @@ export default function OverviewSection({ data, pro, nearby }: SectionProps & { 
   const local = nearby.deals.filter((deal) => !savedIds.has(deal.id)).slice(0,6);
   const recent = saved.filter((deal) => deal.live).slice(0,4);
   return <>
-    {!!attention.length && <section className="portal-card dash-attention" aria-labelledby="dash-attention-title"><div className="portal-card-head"><div><h2 id="dash-attention-title">{t("attention.heading")}</h2></div></div><ul>{attention.map(({key,icon:Icon,text,section,cta,tone}) => <li key={key} className={`dash-attention-${tone}`}><Icon aria-hidden="true"/><span>{text}</span><ChromeLink href={`/dashboard/${section}`}>{cta}<ChevronRight aria-hidden="true"/></ChromeLink></li>)}</ul></section>}
+    {!!attention.length && <Card className="dash-attention" aria-labelledby="dash-attention-title"><CardHead title={t("attention.heading")} titleId="dash-attention-title" /><ul>{attention.map(({key,icon:Icon,text,section,cta,tone}) => <li key={key} className={`dash-attention-${tone}`}><Icon aria-hidden="true"/><span>{text}</span><ChromeLink href={`/dashboard/${section}`}>{cta}<ChevronRight aria-hidden="true"/></ChromeLink></li>)}</ul></Card>}
     <nav className="dash-glance" aria-label={t("glance.label")}>
       <ChromeLink href="/dashboard/saved"><Heart aria-hidden="true"/><span><b>{saved.length}</b>{t("stats.savedDeals")}</span><small>{ended ? t("glance.savedEnded",{count:ended}) : t("stats.savedHint")}</small></ChromeLink>
       <ChromeLink href="/dashboard/areas"><MapPin aria-hidden="true"/><span><b>{areas.length}</b>{t("stats.trackedAreas")}</span><small>{defaultArea ? t("glance.defaultArea",{label:defaultArea.label}) : pro ? t("stats.areasPro") : t("stats.areasFree",{count:areas.length,limit:FREE_AREA_LIMIT})}</small></ChromeLink>
@@ -44,13 +45,13 @@ export default function OverviewSection({ data, pro, nearby }: SectionProps & { 
     {/* No area on file means no local feed. An earlier version fell back to the national
         recommended list, so an Ottawa account was shown Austin deals under a "near you" heading. */}
     {nearby.area
-      ? <section className="portal-card"><div className="portal-card-head"><div><span className="kicker">{t("overview.nearbyKicker")}</span><h2>{t("overview.nearbyHeading",{area:nearby.area.label || nearby.area.postal})}</h2><p className="dash-card-note">{t("overview.nearbyCount",{count:nearby.total,radius:nearby.area.radius})}</p></div><ChromeLink href={`/?postal=${encodeURIComponent(nearby.area.postal)}&radius=${nearby.area.radius}`}>{t("overview.browseAll")} <ChevronRight/></ChromeLink></div>
+      ? <Card><CardHead kicker={t("overview.nearbyKicker")} title={t("overview.nearbyHeading",{area:nearby.area.label || nearby.area.postal})} actions={<ChromeLink href={`/?postal=${encodeURIComponent(nearby.area.postal)}&radius=${nearby.area.radius}`}>{t("overview.browseAll")} <ChevronRight/></ChromeLink>}>{t("overview.nearbyCount",{count:nearby.total,radius:nearby.area.radius})}</CardHead>
           {/* "Nothing here yet" beats the section vanishing: Radar genuinely has no coverage in
               some areas, and a reader who added one deserves to be told so. */}
           <DealList deals={local} empty={t("overview.noCoverageTitle",{area:nearby.area.label || nearby.area.postal})} saveHint={t("overview.noCoverageBody")}/>
-        </section>
-      : <section className="portal-card"><div className="portal-card-head"><div><span className="kicker">{t("overview.nearbyKicker")}</span><h2>{t("overview.noAreaHeading")}</h2></div></div><div className="pro-upsell dash-setup"><div className="pro-upsell-icon"><MapPin/></div><div className="pro-upsell-body"><b>{t("overview.noAreaTitle")}</b><p>{t("overview.noAreaBody")}</p></div><Link className="primary" href="/dashboard/areas">{t("overview.noAreaCta")}</Link></div></section>}
-    <section className="portal-card"><div className="portal-card-head"><div><span className="kicker">{t("overview.shortlistKicker")}</span><h2>{t("overview.shortlistHeading")}</h2></div>{saved.length > recent.length ? <ChromeLink href="/dashboard/saved">{t("overview.allSaved",{count:saved.length})} <ChevronRight/></ChromeLink> : <Link href="/">{t("overview.findDeals")} <ChevronRight/></Link>}</div><DealList deals={recent} empty={t("overview.buildShortlist")} saveHint={t("overview.saveHint")}/></section>
-    {pro && !!data.comingSoonMarkets?.length && <section className="portal-card"><div className="portal-card-head"><div><span className="kicker">{t("overview.proKicker")}</span><h2>{t("overview.comingSoonHeading")}</h2></div><span className="sponsor-status">{t("account.proBadge")}</span></div><div className="tracked-locations">{data.comingSoonMarkets.map((market) => <article key={market.market}><span className="area-ring"><MapPin/></span><div><b>{market.market}</b><small>{market.region}, {market.country}</small></div></article>)}</div></section>}
+        </Card>
+      : <Card><CardHead kicker={t("overview.nearbyKicker")} title={t("overview.noAreaHeading")} /><div className="pro-upsell dash-setup"><div className="pro-upsell-icon"><MapPin/></div><div className="pro-upsell-body"><b>{t("overview.noAreaTitle")}</b><p>{t("overview.noAreaBody")}</p></div><Link className="primary" href="/dashboard/areas">{t("overview.noAreaCta")}</Link></div></Card>}
+    <Card><CardHead kicker={t("overview.shortlistKicker")} title={t("overview.shortlistHeading")} actions={saved.length > recent.length ? <ChromeLink href="/dashboard/saved">{t("overview.allSaved",{count:saved.length})} <ChevronRight/></ChromeLink> : <Link href="/">{t("overview.findDeals")} <ChevronRight/></Link>} /><DealList deals={recent} empty={t("overview.buildShortlist")} saveHint={t("overview.saveHint")}/></Card>
+    {pro && !!data.comingSoonMarkets?.length && <Card><CardHead kicker={t("overview.proKicker")} title={t("overview.comingSoonHeading")} actions={<span className="sponsor-status">{t("account.proBadge")}</span>} /><div className="tracked-locations">{data.comingSoonMarkets.map((market) => <article key={market.market}><span className="area-ring"><MapPin/></span><div><b>{market.market}</b><small>{market.region}, {market.country}</small></div></article>)}</div></Card>}
   </>;
 }

@@ -24,8 +24,9 @@ import {
   useCampaignList,
   type CampaignRecord,
 } from "../campaign-records";
-import { PanelHeader, StatePanel } from "../ui";
+import { StatePanel } from "../ui";
 import { useListScope, useTabState, useWorkspace } from "../workspace";
+import { Card, CardHead } from "../../../templates/Card";
 
 // Tracked campaigns: every tagged link, who owns it, what it is for and what it brought in.
 //
@@ -192,10 +193,10 @@ export default function CampaignsTab() {
 
   return (
     <>
-      <section className="portal-card">
-        <PanelHeader title="Build a tagged link">
+      <Card>
+        <CardHead title="Build a tagged link">
           Tag a link before you share it, so every visit through it is counted here. Track it to give it an owner, dates and notes.
-        </PanelHeader>
+        </CardHead>
         <div className="campaign-builder">
           <label>Source<input value={campaignSource} onChange={(e) => setCampaignSource(e.target.value)} placeholder="instagram, newsletter, partner-x" maxLength={40}/></label>
           <label>Campaign<input value={campaignName} onChange={(e) => setCampaignName(e.target.value)} placeholder="summer-patio (optional)" maxLength={60}/></label>
@@ -231,10 +232,10 @@ export default function CampaignsTab() {
             )}
           </div>
         )}
-      </section>
+      </Card>
 
-      <section className="portal-card">
-        <PanelHeader
+      <Card>
+        <CardHead
           title="Tracked campaigns"
           actions={canManageCampaigns && (
             <button type="button" className="primary" onClick={() => openForm({ ...EMPTY_FORM })}>
@@ -243,7 +244,7 @@ export default function CampaignsTab() {
           )}
         >
           Each link with its owner, status and dates, and the visits it brought in over the last {windowDays} days.
-        </PanelHeader>
+        </CardHead>
         {list.status === "loading" && <StatePanel kind="loading" title="Loading campaigns…" />}
         {list.status === "error" && (
           <StatePanel kind="error" title="Campaigns could not be loaded" action={<button type="button" onClick={reload}>Try again</button>}>
@@ -290,12 +291,12 @@ export default function CampaignsTab() {
             <Pager paged={campaignPage} noun="campaign" onPage={setPageFor("campaigns", campaignReset)} />
           </>
         )}
-      </section>
+      </Card>
 
-      <section className="portal-card">
-        <PanelHeader title="Untracked traffic">
+      <Card>
+        <CardHead title="Untracked traffic">
           Tagged visits in the last {windowDays} days that no campaign record claims. Nothing is lost: track a link to give it an owner and dates.
-        </PanelHeader>
+        </CardHead>
         {list.status === "loading" && <StatePanel kind="loading" title="Loading traffic…" />}
         {list.status === "error" && <StatePanel kind="error" title="Traffic could not be loaded">{list.error}</StatePanel>}
         {list.status === "ready" && (
@@ -359,7 +360,7 @@ export default function CampaignsTab() {
             <Pager paged={visitPage} noun="link and city" plural="links and cities" onPage={setPageFor("campaigns.visits")} />
           </details>
         )}
-      </section>
+      </Card>
       {form && <CampaignFormDialog form={form} setForm={setForm} errors={formFieldErrors} error={formError} saving={saving} onSave={save} staff={data.staffDirectory || []} />}
     </>
   );
@@ -416,13 +417,13 @@ function CampaignDetailView({ id, onBack, canEdit, canSeeAffiliates, onEdit, onC
     </button>
   );
   if (state.status === "loading")
-    return <section className="portal-card">{back}<StatePanel kind="loading" title="Loading the campaign…" /></section>;
+    return <Card>{back}<StatePanel kind="loading" title="Loading the campaign…" /></Card>;
   if (state.status === "error")
     return (
-      <section className="portal-card">
+      <Card>
         {back}
         <StatePanel kind="error" title="This campaign could not be loaded" action={<button type="button" onClick={reload}>Try again</button>}>{state.error}</StatePanel>
-      </section>
+      </Card>
     );
 
   const { campaign, trend, markets, totals, windowDays } = state.data;
@@ -436,9 +437,9 @@ function CampaignDetailView({ id, onBack, canEdit, canSeeAffiliates, onEdit, onC
 
   return (
     <>
-      <section className="portal-card">
+      <Card>
         {back}
-        <PanelHeader
+        <CardHead
           title={campaign.name}
           actions={canEdit && (
             <>
@@ -451,7 +452,7 @@ function CampaignDetailView({ id, onBack, canEdit, canSeeAffiliates, onEdit, onC
         >
           <span className={`status${campaign.status === "active" ? " on" : ""}`}>{STATUS_LABEL[campaign.status] || campaign.status}</span>{" "}
           {linkLabel(campaign)}
-        </PanelHeader>
+        </CardHead>
         {pastEnd && (
           <StatePanel kind="empty" title="The end date has passed">
             This campaign is still marked {STATUS_LABEL[campaign.status]?.toLowerCase()}. {canEdit ? "End it, or move the end date if it is still running." : ""}
@@ -480,10 +481,10 @@ function CampaignDetailView({ id, onBack, canEdit, canSeeAffiliates, onEdit, onC
           <div><dt>Last changed</dt><dd>{shortDate(campaign.updated_at)}</dd></div>
         </dl>
         {campaign.notes ? <p className="sw-camp-notes">{campaign.notes}</p> : <p className="sw-camp-notes muted-note">No notes.</p>}
-      </section>
+      </Card>
 
-      <section className="portal-card">
-        <PanelHeader title="Performance">Visits through this link{campaign.creator_handle ? " and the accounts it brought in" : ""}, over the last {windowDays} days.</PanelHeader>
+      <Card>
+        <CardHead title="Performance">Visits through this link{campaign.creator_handle ? " and the accounts it brought in" : ""}, over the last {windowDays} days.</CardHead>
         <div className="portal-stats sw-camp-stats">
           <article><div><b>{totals.visits.toLocaleString()}</b><span>Visits ({windowDays} days)</span></div></article>
           <article><div><b>{recentVisits.toLocaleString()}</b><span>Visits ({TREND_DAYS} days)</span></div></article>
@@ -522,7 +523,7 @@ function CampaignDetailView({ id, onBack, canEdit, canSeeAffiliates, onEdit, onC
             </div>
           </>
         )}
-      </section>
+      </Card>
     </>
   );
 }

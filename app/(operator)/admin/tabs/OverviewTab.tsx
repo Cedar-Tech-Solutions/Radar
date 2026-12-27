@@ -12,11 +12,12 @@ import { GatedButton } from "../GatedButton";
 import DrinkRuleAlerts from "../DrinkRuleAlerts";
 import StaffReminders from "../StaffReminders";
 import DailyActivityChart from "../DailyActivityChart";
-import { PanelHeader, StatePanel } from "../ui";
+import { StatePanel } from "../ui";
 import { Pager, pageRows } from "../../ListScope";
 import { parseSqlTimestamp } from "../../../verification";
 import { STALE_AFTER_DAYS, type ReviewQueueItem, type ReviewReason } from "../../../review-queue";
 import { useTabState, useWorkspace } from "../workspace";
+import { Card, CardHead } from "../../../templates/Card";
 
 // The overview is the page staff land on, so it carries only what someone acts on or keeps an eye
 // on: one line of catalog counts, the work waiting for them, and the activity charts their role may
@@ -161,8 +162,8 @@ export default function OverviewTab() {
 
       {/* The queue is read only for roles that work on deals; anyone else gets nothing from the server, so no empty panel either. */}
       {canWorkDeals && (
-        <section className="portal-card quality-actions sw-ov-review" aria-label="Review queue">
-          <PanelHeader
+        <Card className="quality-actions sw-ov-review" aria-label="Review queue">
+          <CardHead
             title="Review queue"
             actions={(
               <GatedButton
@@ -180,7 +181,7 @@ export default function OverviewTab() {
             Deals to check against their source next, in the order it matters most: live deals people use before
             drafts nobody can see yet. &ldquo;Still right&rdquo; records a check after you have read the source;
             anything that changed is fixed in the deal itself.
-          </PanelHeader>
+          </CardHead>
           <div className="review-filters" role="group" aria-label="Show in the review queue">
             {([
               ["all", "Everything", reviewTotal],
@@ -262,13 +263,13 @@ export default function OverviewTab() {
               );
             })
           )}
-        </section>
+        </Card>
       )}
 
-      <section className="portal-card sw-ov-activity" aria-label="Activity in the last 30 days">
-        <PanelHeader title="Last 30 days">
+      <Card className="sw-ov-activity" aria-label="Activity in the last 30 days">
+        <CardHead title="Last 30 days">
           Day-by-day activity, in UTC days. You see the charts your role is allowed to read.
-        </PanelHeader>
+        </CardHead>
         <div className="sw-ov-charts">
           <DailyActivityChart
             title="Deals added"
@@ -324,7 +325,7 @@ export default function OverviewTab() {
         {!canSeeSignups && (
           <small className="review-note">Signups and site activity need the analytics or user-management permission.</small>
         )}
-      </section>
+      </Card>
     </div>
   );
 }

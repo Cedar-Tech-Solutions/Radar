@@ -10,6 +10,7 @@ import { ListCount, listCountLabel, ListEmpty, ListToolbar, selectRows, ShowAllR
 import TrendChart from "../TrendChart";
 import SupportEmail from "../../templates/SupportEmail";
 import { WorkspaceError, WorkspaceFooter, WorkspaceHeader, WorkspaceLoading, WorkspaceNotice } from "../../templates/Workspace";
+import { Card, CardHead } from "../../templates/Card";
 
 // The affiliate portal: one client component behind seven real routes.
 //
@@ -350,7 +351,7 @@ export default function AffiliatePortalClient({ section }: { section: AffiliateS
             title="Earn on every subscription you send"
             intro="Share Radar, and take a cut of what the people you bring in pay for Radar Pro."
           />
-          <section className="portal-card affiliate-invite">
+          <Card className="affiliate-invite">
             {application?.status === "pending" ? (
               <>
                 <h2>Your application is with us</h2>
@@ -379,7 +380,7 @@ export default function AffiliatePortalClient({ section }: { section: AffiliateS
                 <a className="primary" href={`${site}/for-creators`}>Apply to join <ExternalLink /></a>
               </>
             )}
-          </section>
+          </Card>
           <WorkspaceFooter />
         </section>
       </main>
@@ -500,27 +501,24 @@ export default function AffiliatePortalClient({ section }: { section: AffiliateS
             <AppStoreNote where="dashboard" />
 
             {nothingYet ? (
-              <section className="portal-card affiliate-first-steps">
-                <div className="portal-card-head"><div><span className="kicker">GETTING STARTED</span><h2>Three things, then you are done</h2></div></div>
+              <Card className="affiliate-first-steps">
+                <CardHead kicker="GETTING STARTED" title="Three things, then you are done" />
                 <ol>
                   <li><b>Copy your link.</b> It is on <Link prefetch={false} href="/affiliate/link">Your link</Link>, and it works anywhere you can put a URL.</li>
                   <li><b>Set up payouts.</b> Stripe collects your bank details, not Radar — <Link prefetch={false} href="/affiliate/settings">start that here</Link>.</li>
                   <li><b>Share it.</b> Anyone who signs up after following your link is yours for as long as they keep paying.</li>
                 </ol>
-              </section>
+              </Card>
             ) : (
               <>
                 {(data.daily || []).length > 0 && (
-                  <section className="portal-card">
-                    <div className="portal-card-head"><div><span className="kicker">LAST 30 DAYS</span><h2>Clicks on your link</h2></div></div>
+                  <Card>
+                    <CardHead kicker="LAST 30 DAYS" title="Clicks on your link" />
                     <div className="trend-charts"><TrendChart label="Clicks" rows={data.daily || []} /></div>
-                  </section>
+                  </Card>
                 )}
-                <section className="portal-card">
-                  <div className="portal-card-head">
-                    <div><span className="kicker">RECENT</span><h2>Latest commissions</h2></div>
-                    <Link prefetch={false} href="/affiliate/earnings">All earnings →</Link>
-                  </div>
+                <Card>
+                  <CardHead kicker="RECENT" title="Latest commissions" actions={<Link prefetch={false} href="/affiliate/earnings">All earnings →</Link>} />
                   {ledger.length === 0 ? (
                     <ListEmpty>No commissions yet. One is recorded each time a referral is billed for Radar Pro.</ListEmpty>
                   ) : (
@@ -536,7 +534,7 @@ export default function AffiliatePortalClient({ section }: { section: AffiliateS
                       ))}
                     </div>
                   )}
-                </section>
+                </Card>
               </>
             )}
           </>
@@ -544,8 +542,8 @@ export default function AffiliatePortalClient({ section }: { section: AffiliateS
 
         {section === "link" && (
           <>
-            <section className="portal-card">
-              <div className="portal-card-head"><div><span className="kicker">YOUR LINK</span><h2>Share this anywhere</h2></div></div>
+            <Card>
+              <CardHead kicker="YOUR LINK" title="Share this anywhere" />
               <CopyLink value={referralUrl} onFail={setNotice} />
               <AppStoreNote where="link" />
               <p className="list-count-line">
@@ -553,10 +551,10 @@ export default function AffiliatePortalClient({ section }: { section: AffiliateS
                 Attribution is written at sign-up and never rewritten, so a later click on someone else&rsquo;s link cannot take them from you —
                 and yours cannot take someone who was already here.
               </p>
-            </section>
+            </Card>
 
-            <section className="portal-card">
-              <div className="portal-card-head"><div><span className="kicker">CAMPAIGNS</span><h2>Label a link to see what worked</h2></div></div>
+            <Card>
+              <CardHead kicker="CAMPAIGNS" title="Label a link to see what worked" />
               <div className="campaign-builder">
                 <label className="workspace-field">
                   <span>Campaign label</span>
@@ -573,14 +571,14 @@ export default function AffiliatePortalClient({ section }: { section: AffiliateS
                 Optional. The label rides along with the click and shows up on your Referrals page, so two posts
                 in the same week can be told apart. It changes nothing about what you earn.
               </p>
-            </section>
+            </Card>
           </>
         )}
 
         {section === "referrals" && (
           <>
-            <section className="portal-card">
-              <div className="portal-card-head"><div><span className="kicker">THE FUNNEL</span><h2>What your link is doing</h2></div></div>
+            <Card>
+              <CardHead kicker="THE FUNNEL" title="What your link is doing" />
               <div className="affiliate-funnel">
                 <div><b>{stats.clicks.toLocaleString()}</b><span>Clicked your link</span></div>
                 <div>
@@ -600,21 +598,21 @@ export default function AffiliatePortalClient({ section }: { section: AffiliateS
                 Radar does not tell you who these people are. You are owed a commission, not a subscriber list —
                 the names and email addresses of people who sign up stay theirs.
               </p>
-            </section>
+            </Card>
 
             {(data.daily || []).length > 0 && (
-              <section className="portal-card">
-                <div className="portal-card-head"><div><span className="kicker">LAST 30 DAYS</span><h2>Clicks, day by day</h2></div></div>
+              <Card>
+                <CardHead kicker="LAST 30 DAYS" title="Clicks, day by day" />
                 <div className="trend-charts"><TrendChart label="Clicks" rows={data.daily || []} /></div>
                 <p className="list-count-line">
                   A total says the link works. The shape says which post did it and how long it kept sending people,
                   which is the part worth acting on when deciding what to make next.
                 </p>
-              </section>
+              </Card>
             )}
 
-            <section className="portal-card">
-              <div className="portal-card-head"><div><span className="kicker">BY CAMPAIGN</span><h2>Which label brought them</h2></div></div>
+            <Card>
+              <CardHead kicker="BY CAMPAIGN" title="Which label brought them" />
               {campaigns.length === 0 ? (
                 <ListEmpty>
                   No campaign labels used yet. Add one to any link on <Link prefetch={false} href="/affiliate/link">Your link</Link> and
@@ -635,18 +633,15 @@ export default function AffiliatePortalClient({ section }: { section: AffiliateS
                   ))}
                 </div>
               )}
-            </section>
+            </Card>
           </>
         )}
 
         {section === "earnings" && (
           <>
             {balanceCards}
-            <section className="portal-card">
-              <div className="portal-card-head">
-                <div><span className="kicker">LEDGER</span><h2>Every commission</h2></div>
-                <span className="creator-rate">{percent(affiliate.rateBps)} monthly · {percent(affiliate.yearlyRateBps)} yearly</span>
-              </div>
+            <Card>
+              <CardHead kicker="LEDGER" title="Every commission" actions={<span className="creator-rate">{percent(affiliate.rateBps)} monthly · {percent(affiliate.yearlyRateBps)} yearly</span>} />
               {ledger.length === 0 ? (
                 <ListEmpty>
                   Nothing here yet. A row is written each time someone you referred is billed for Radar Pro —
@@ -693,15 +688,15 @@ export default function AffiliatePortalClient({ section }: { section: AffiliateS
                   />
                 </>
               )}
-            </section>
+            </Card>
           </>
         )}
 
         {section === "payouts" && (
           <>
             {balanceCards}
-            <section className="portal-card">
-              <div className="portal-card-head"><div><span className="kicker">HISTORY</span><h2>Money sent to you</h2></div></div>
+            <Card>
+              <CardHead kicker="HISTORY" title="Money sent to you" />
               {payouts.length === 0 ? (
                 <ListEmpty>
                   No payouts yet. When a balance clears the holding period and passes the minimum, you can send it
@@ -733,14 +728,14 @@ export default function AffiliatePortalClient({ section }: { section: AffiliateS
                 usually within a few business days. A failed payout puts every commission in it straight back into
                 your available balance — nothing is lost.
               </p>
-            </section>
+            </Card>
           </>
         )}
 
         {section === "settings" && (
           <>
-            <section className="portal-card">
-              <div className="portal-card-head"><div><span className="kicker">PAYOUT ACCOUNT</span><h2>Where your money goes</h2></div></div>
+            <Card>
+              <CardHead kicker="PAYOUT ACCOUNT" title="Where your money goes" />
               {!connectAvailable ? (
                 <p>
                   Payouts are not switched on yet. Your commissions are still being recorded and nothing expires —
@@ -793,10 +788,10 @@ export default function AffiliatePortalClient({ section }: { section: AffiliateS
                   </p>
                 </>
               )}
-            </section>
+            </Card>
 
-            <section className="portal-card">
-              <div className="portal-card-head"><div><span className="kicker">YOUR ACCOUNT</span><h2>Program details</h2></div></div>
+            <Card>
+              <CardHead kicker="YOUR ACCOUNT" title="Program details" />
               <dl className="affiliate-facts">
                 <div><dt>Handle</dt><dd><code>{affiliate.handle}</code></dd></div>
                 <div><dt>Monthly plan</dt><dd>{percent(affiliate.rateBps)} of every payment</dd></div>
@@ -813,13 +808,13 @@ export default function AffiliatePortalClient({ section }: { section: AffiliateS
                 Your handle and rate are set by Radar. If either needs to change, email{" "}
                 <SupportEmail />.
               </p>
-            </section>
+            </Card>
           </>
         )}
 
         {section === "help" && (
-          <section className="portal-card affiliate-help">
-            <div className="portal-card-head"><div><span className="kicker">HOW IT WORKS</span><h2>The whole thing, in order</h2></div></div>
+          <Card className="affiliate-help">
+            <CardHead kicker="HOW IT WORKS" title="The whole thing, in order" />
             <h3>What counts</h3>
             <p>
               Someone follows your link, creates a Radar account, and later pays for Radar Pro on the website.
@@ -875,7 +870,7 @@ export default function AffiliatePortalClient({ section }: { section: AffiliateS
             {/* The company mailbox, not an address at radar.cheap: that domain publishes no MX
                 record, so anything sent to it bounces. Same address as every other contact line. */}
             <p>Email <SupportEmail /> and a person will answer.</p>
-          </section>
+          </Card>
         )}
         <WorkspaceFooter />
       </section>

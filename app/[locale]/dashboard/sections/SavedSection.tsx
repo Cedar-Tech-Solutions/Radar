@@ -5,6 +5,7 @@ import { ChevronRight } from "lucide-react";
 import { Link } from "../../../../i18n/navigation";
 import ChromeLink from "../../../ChromeLink";
 import { Empty, When, type SavedDeal, type SectionProps } from "../dashboard-shared";
+import { Card, CardHead } from "../../../templates/Card";
 
 type StatusFilter = "all" | "live" | "ended";
 type Sort = "recent" | "restaurant";
@@ -40,7 +41,7 @@ export default function SavedSection({ data, busy, mutate, reload }: SectionProp
     // is already gone from this list.
     void reload();
   }
-  return <section className="portal-card"><div className="portal-card-head"><div><span className="kicker">{t("saved.kicker")}</span><h2>{t("saved.heading")}</h2></div><Link href="/">{t("saved.findMore")} <ChevronRight/></Link></div>
+  return <Card><CardHead kicker={t("saved.kicker")} title={t("saved.heading")} actions={<Link href="/">{t("saved.findMore")} <ChevronRight/></Link>} />
     {remaining > 0 && <div className="dash-filters" role="search" aria-label={t("filters.label")}>
       <label>{t("filters.search")}<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("saved.searchPlaceholder")}/></label>
       {cities.length > 1 && <label>{t("filters.city")}<select value={city} onChange={(event) => setCity(event.target.value)}><option value="">{t("filters.allCities")}</option>{cities.map((name) => <option key={name} value={name}>{name}</option>)}</select></label>}
@@ -58,7 +59,7 @@ export default function SavedSection({ data, busy, mutate, reload }: SectionProp
     {!remaining && <Empty title={t("saved.emptyTitle")} message={t("saved.emptyMessage")}/>}
     {remaining > 0 && !shown.length && <Empty title={t("filters.noMatchTitle")} message={t("filters.noMatchBody")} action={<button type="button" className="linklike" onClick={() => { setQuery(""); setCity(""); setStatus("all"); }}>{t("filters.clear")}</button>}/>}
     </div>
-  </section>;
+  </Card>;
 }
 
 function placeOf(deal: SavedDeal) { return deal.region ? `${deal.city}, ${deal.region}` : deal.city; }

@@ -6,6 +6,7 @@ import { StaffTime } from "./ui";
 import { usePagedRows } from "./workspace";
 import { Pager } from "../ListScope";
 import { DEAL_CHANGE_LABELS, changedDealFields, dealContentOf, parsePreviousContent } from "../../deal-change-requests";
+import { Card, CardHead } from "../../templates/Card";
 
 export interface AdminDealChangeRequest {
   id: string;
@@ -44,15 +45,8 @@ export default function RestaurantEditsQueue({ requests, busy, onDecide }: { req
 
   if (!requests.length) return null;
   return (
-    <section className="portal-card restaurant-edits" aria-labelledby="restaurant-edits-title">
-      <div className="portal-card-head">
-        <div>
-          <span className="kicker">RESTAURANT EDITS</span>
-          <h2 id="restaurant-edits-title">Waiting for review</h2>
-          <p>Managers&apos; changes stay off the public listing until approved here.</p>
-        </div>
-        <span className="status">{requests.length} waiting</span>
-      </div>
+    <Card className="restaurant-edits" aria-labelledby="restaurant-edits-title">
+      <CardHead kicker="RESTAURANT EDITS" title="Waiting for review" titleId="restaurant-edits-title" actions={<span className="status">{requests.length} waiting</span>}>Managers&apos; changes stay off the public listing until approved here.</CardHead>
       <div className="inventory-table">
         {paged.rows.map((request) => {
           const current = dealContentOf({ title: request.current_title, price: request.current_price, schedule: request.current_schedule, description: request.current_description, terms: request.current_terms });
@@ -112,6 +106,6 @@ export default function RestaurantEditsQueue({ requests, busy, onDecide }: { req
         })}
       </div>
       <Pager paged={paged} noun="change" onPage={setPage} />
-    </section>
+    </Card>
   );
 }

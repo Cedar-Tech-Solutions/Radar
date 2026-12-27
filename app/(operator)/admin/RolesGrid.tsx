@@ -8,6 +8,7 @@ import {
   ROLE_DESCRIPTIONS,
 } from "../../permissions";
 import { useWorkspace } from "./workspace";
+import { Card, CardHead } from "../../templates/Card";
 
 /**
  * The Roles & permissions grid: which preset role holds which permission.
@@ -28,17 +29,9 @@ export function RolesGrid() {
   );
   if (!isAdminPlus) return null;
   return (
-    <section className="portal-card permissions-grid-card">
-      <div className="portal-card-head">
-        <div>
-          <span className="kicker">ACCESS CONTROL</span>
-          <h2>Roles &amp; permissions</h2>
-          <p>
-            What each preset role can do. Everyone with that role follows its column.
-            {isOwner ? " Changes apply the next time each person loads a page, and every change is in the audit log." : " Only an owner can change these."}
-          </p>
-        </div>
-      </div>
+    <Card className="permissions-grid-card">
+      <CardHead kicker="ACCESS CONTROL" title={<>Roles &amp; permissions</>}>What each preset role can do. Everyone with that role follows its column.
+            {isOwner ? " Changes apply the next time each person loads a page, and every change is in the audit log." : " Only an owner can change these."}</CardHead>
       <div className="permissions-grid-scroll">
         <table className="permissions-grid">
           <thead>
@@ -86,6 +79,6 @@ export function RolesGrid() {
           </tbody>
         </table>
       </div>
-    </section>
+    </Card>
   );
 }

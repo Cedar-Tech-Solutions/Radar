@@ -4,9 +4,10 @@ import { Mail, Search } from "lucide-react";
 import { formatRole, PERMISSION_DESCRIPTIONS, type Permission, type Role, ROLE_DESCRIPTIONS } from "../../../permissions";
 import { sqlDate } from "../format";
 import type { AdminStaffMember } from "../types";
-import { PanelHeader, StatePanel } from "../ui";
+import { StatePanel } from "../ui";
 import { useTabState, useWorkspace } from "../workspace";
 import { Pager, pageRows } from "../../ListScope";
+import { Card, CardHead } from "../../../templates/Card";
 
 // The staff directory: everyone who can open this workspace, grouped by role, so anyone on the
 // team can see who does what and who to ask. Every member of staff can read it. Names and roles
@@ -61,10 +62,10 @@ export default function DirectoryTab() {
   const [pages, setPages] = useTabState<Record<string, { page: number; reset: string }>>("directory.pages", {});
 
   return (
-    <section className="portal-card sw-directory">
-      <PanelHeader title="Who's on the team">
+    <Card className="sw-directory">
+      <CardHead title="Who's on the team">
         Everyone who can open the staff workspace, grouped by role, with what each role is for. Use it to find who to ask about a deal, a payout or an account.
-      </PanelHeader>
+      </CardHead>
       <div className="inventory-tools list-tools">
         <label className="portal-search">
           <Search />
@@ -120,6 +121,6 @@ export default function DirectoryTab() {
           })}
         </>
       )}
-    </section>
+    </Card>
   );
 }

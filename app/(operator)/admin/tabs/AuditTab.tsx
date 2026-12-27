@@ -4,8 +4,9 @@ import { ChevronDown, Lock, RefreshCw, Search } from "lucide-react";
 import { formatRole } from "../../../permissions";
 import { sqlDate } from "../format";
 import type { AdminAuditEvent } from "../types";
-import { PanelHeader, StaffTime, StatePanel } from "../ui";
+import { StaffTime, StatePanel } from "../ui";
 import { useTabState, useWorkspace } from "../workspace";
+import { Card, CardHead } from "../../../templates/Card";
 
 // The audit log as a feed: one entry per change, newest first, grouped by day, each told as a
 // sentence ("Dana paused 'Tuesday wings' at Joe's") with the structured record a click away.
@@ -328,13 +329,13 @@ export default function AuditTab() {
   );
 
   return (
-    <section className="portal-card sw-audit">
-      <PanelHeader
+    <Card className="sw-audit">
+      <CardHead
         title="Administrative history"
         actions={<button type="button" className="tool-button" onClick={() => fetchPage(filters)} disabled={state === "loading"}><RefreshCw /> Refresh</button>}
       >
         Every change made in the staff workspace: who did it, with which role, to what, and when.
-      </PanelHeader>
+      </CardHead>
       <p className="sw-audit-integrity"><Lock aria-hidden="true" /> This log is append-only. Entries cannot be edited or deleted by anyone, including owners; the database refuses both.</p>
       <div className="inventory-tools list-tools">
         <label className="portal-search">
@@ -439,6 +440,6 @@ export default function AuditTab() {
           {!nextCursor && events.length > 0 && <p className="list-count-line">That is the {filtersOn ? "last matching entry" : "beginning of the log"}.</p>}
         </>
       )}
-    </section>
+    </Card>
   );
 }

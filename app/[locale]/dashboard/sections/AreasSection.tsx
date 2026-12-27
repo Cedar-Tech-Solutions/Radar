@@ -9,6 +9,7 @@ import { FREE_AREA_LIMIT } from "../../../plan-limits";
 import { MAIN_CONTENT_ID } from "../../../main-content";
 import { GatedButton } from "../../../(operator)/admin/GatedButton";
 import { Empty, ProUpsell, type SavedLocation, type SectionProps } from "../dashboard-shared";
+import { Card, CardHead } from "../../../templates/Card";
 
 // The places Radar watches for the reader. The default area is the one the overview's local feed
 // and the alert roundup cover; the others are there to explore. Every change here is one field at a
@@ -47,7 +48,7 @@ export default function AreasSection({ data, pro, busy, mutate, reload, onRemove
   }
   async function update(area:SavedLocation,change:{active?:boolean;radius?:number},message:string) { if (await mutate({action:"update_location",id:area.id,...change},message)) await reload(); }
   return <>
-    <section className="portal-card"><div className="portal-card-head"><div><span className="kicker">{t("areas.kicker")}</span><h2>{t("areas.heading")}</h2></div><span className="status on">{pro ? t("areas.savedCount",{count:areas.length}) : t("areas.savedCountFree",{count:areas.length,limit:FREE_AREA_LIMIT})}</span></div>
+    <Card><CardHead kicker={t("areas.kicker")} title={t("areas.heading")} actions={<span className="status on">{pro ? t("areas.savedCount",{count:areas.length}) : t("areas.savedCountFree",{count:areas.length,limit:FREE_AREA_LIMIT})}</span>} />
       {/* An account that left Pro keeps every area it made. Only one works on Free; saying so here
           is what explains the 402 the server answers when a second is switched back on. */}
       {!pro && areas.length > FREE_AREA_LIMIT && <p className="dash-card-note">{t("areas.freeActiveNote",{limit:FREE_AREA_LIMIT})}</p>}
@@ -64,10 +65,10 @@ export default function AreasSection({ data, pro, busy, mutate, reload, onRemove
         </article>;
       })}</div>
       {!areas.length && <Empty title={t("areas.emptyTitle")} message={t("areas.emptyMessage")} action={<span/>}/>}
-    </section>
-    <section className="portal-card"><div className="portal-card-head"><div><h2>{t("areas.addHeading")}</h2><p className="dash-card-note">{t("areas.addNote")}</p></div>{!pro && <span className="status">{t("areas.savedCountFree",{count:areas.length,limit:FREE_AREA_LIMIT})}</span>}</div>
+    </Card>
+    <Card><CardHead title={t("areas.addHeading")} actions={!pro && <span className="status">{t("areas.savedCountFree",{count:areas.length,limit:FREE_AREA_LIMIT})}</span>}>{t("areas.addNote")}</CardHead>
       {atAreaLimit ? <ProUpsell icon={MapPin} title={t("areas.limitTitle")} body={t("areas.limitBody")} cta={t("areas.upgrade")}/> : <form className="location-form" onSubmit={addArea}><label>{t("areas.labelField")}<input name="label" placeholder={t("areas.labelPlaceholder")} maxLength={40} required/></label><label>{t("areas.postalField")}<input name="postal" autoComplete="postal-code" placeholder={t("areas.postalPlaceholder")} required/></label><label><span className="pro-field-label">{t("areas.radiusField")}{!pro && <ProLock title={t("areas.radiusLockTitle")}/>}</span><select name="radius" defaultValue={String(DEFAULT_AREA_RADIUS_KM)}>{RADIUS_OPTIONS.map((value) => <option key={value} value={value}>{t("areas.km",{value})}</option>)}{/* The Pro-only radii stay in the list, disabled and tagged, rather than being dropped: a free user should be able to see where the ceiling is instead of guessing it. */}{PRO_ONLY_RADII.map((value) => <option key={value} value={value} disabled={!pro}>{pro ? t("areas.km",{value}) : t("areas.kmPro",{value})}</option>)}</select>{!pro && <span className="pro-hint"><Lock/>{t("areas.radiusHint")}</span>}</label><button className="primary" disabled={busy === "location"}>{t("areas.addArea")}</button></form>}
-    </section>
+    </Card>
     {pendingRemoval && <div className="overlay" onMouseDown={() => setPendingRemoval(null)}><div className="modal confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="remove-area-title" tabIndex={-1} ref={dialogRef} onMouseDown={(event) => event.stopPropagation()}><button className="close" aria-label={t("close")} onClick={() => setPendingRemoval(null)}><X/></button><span className="kicker">{t("areas.confirmRemoval")}</span><h2 id="remove-area-title">{t("areas.removeTitle",{label:pendingRemoval.label})}</h2><p>{t("areas.removeBody")}</p><div className="editor-actions"><button onClick={() => setPendingRemoval(null)}>{t("areas.keepArea")}</button><button className="destructive" disabled={busy === `remove_location-${pendingRemoval.id}`} onClick={confirmRemoval}>{t("saved.remove")}</button></div></div></div>}{/* eslint-disable-line jsx-a11y/no-static-element-interactions, jsx-a11y/no-noninteractive-element-interactions -- backdrop click is a mouse convenience; full keyboard access (focus trap, Escape, focus restore) is implemented in the effect above */}
   </>;
 }

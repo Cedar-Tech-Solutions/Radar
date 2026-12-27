@@ -3,9 +3,10 @@ import { useMemo, useState } from "react";
 import { BadgeCheck, ExternalLink, Megaphone, Pencil, Search, X } from "lucide-react";
 import { useOwnerApprovalAction } from "../FinancePanels";
 import type { AdminSponsorship } from "../types";
-import { PanelHeader, StatePanel } from "../ui";
+import { StatePanel } from "../ui";
 import { Pager, pageRows } from "../../ListScope";
 import { useListScope, useTabState, useWorkspace } from "../workspace";
+import { Card, CardHead } from "../../../templates/Card";
 
 // Paid placements: which deal, in which market, for how long, and how it performed.
 //
@@ -165,10 +166,10 @@ export default function SponsorshipsTab() {
 
   return (
     <>
-      <section className="portal-card">
-        <PanelHeader title={editingId ? "Edit sponsorship" : "New sponsorship"}>
+      <Card>
+        <CardHead title={editingId ? "Edit sponsorship" : "New sponsorship"}>
           A deal&apos;s &ldquo;Sponsored&rdquo; badge and placement boost follow whichever of its sponsorships is currently <b>active</b>. Clicks count a visit to the deal&apos;s page; impressions aren&apos;t tracked yet, so click-through reads &ldquo;not available&rdquo; until they are — a 0% would wrongly imply the placement got views and converted none.
-        </PanelHeader>
+        </CardHead>
         <div className="campaign-builder">
           {editingId ? (
             <p className="sw-sp-wide sw-sp-deal">
@@ -224,12 +225,12 @@ export default function SponsorshipsTab() {
             {(editingId || form.dealId || dealQuery) && <button type="button" onClick={resetForm}>{editingId ? "Cancel editing" : "Clear"}</button>}
           </div>
         </div>
-      </section>
+      </Card>
 
-      <section className="portal-card">
-        <PanelHeader title="Sponsorships">
+      <Card>
+        <CardHead title="Sponsorships">
           {sponsorships.length ? `${sponsorships.length} sponsorship${sponsorships.length === 1 ? "" : "s"}, latest start first (up to 100).` : "Every sponsorship, latest start first."}
-        </PanelHeader>
+        </CardHead>
         {pendingDeletes.length > 0 && (
           <div className="sw-sp-notice" role="status">
             <b>{pendingDeletes.length} deletion{pendingDeletes.length === 1 ? "" : "s"} waiting for an owner</b>
@@ -273,7 +274,7 @@ export default function SponsorshipsTab() {
           </div>
         )}
         <Pager paged={sponsorshipPage} noun="sponsorship" onPage={setPageFor("sponsorships")} />
-      </section>
+      </Card>
     </>
   );
 }

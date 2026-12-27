@@ -10,6 +10,7 @@ import RadarMark from "../../RadarMark";
 import { shrinkPhotoForUpload } from "../../photo-resize";
 import { photoSrc } from "../../photo-url";
 import { WorkspaceError, WorkspaceFooter, WorkspaceHeader, WorkspaceLoading, WorkspaceNotice } from "../../templates/Workspace";
+import { Card, CardHead, EmptyState } from "../../templates/Card";
 
 interface PortalRestaurant {
   id: string;
@@ -211,13 +212,10 @@ export default function RestaurantPortalClient() {
         />
         <WorkspaceNotice notice={notice} onDismiss={() => setNotice("")} />
         {data.restaurants.map((r) => (
-          <section className="portal-card" key={r.id}>
-            <div className="portal-card-head">
-              <div><span className="kicker">RESTAURANT</span><h2>{r.name}</h2></div>
-              <button onClick={() => setPhotoDialog(r)}><Upload /> Set photo</button>
-            </div>
+          <Card key={r.id}>
+            <CardHead kicker="RESTAURANT" title={r.name} actions={<button onClick={() => setPhotoDialog(r)}><Upload /> Set photo</button>} />
             {/* eslint-disable-next-line @next/next/no-img-element -- arbitrary admin/manager-set external photo URL */}
-            {r.photo_url ? <img className="restaurant-photo-preview" src={photoSrc(r.photo_url)} alt="" /> : <div className="portal-empty"><ImageIcon /><h3>No photo yet</h3><p>Set a photo so your restaurant looks its best on Radar.</p></div>}
+            {r.photo_url ? <img className="restaurant-photo-preview" src={photoSrc(r.photo_url)} alt="" /> : <EmptyState art={<ImageIcon />} title="No photo yet">Set a photo so your restaurant looks its best on Radar.</EmptyState>}
             <div className="inventory-table restaurant-deal-table">
               {(dealsByRestaurant.get(r.id) || []).map((d) => {
                 const openReports = reportsByDeal.get(d.id)?.length || 0;
@@ -262,7 +260,7 @@ export default function RestaurantPortalClient() {
                   </article>
                 );
               })}
-              {!dealsByRestaurant.get(r.id)?.length && <div className="portal-empty"><Store /><h3>No deals yet</h3><p>Ask an administrator to add a deal for this restaurant.</p></div>}
+              {!dealsByRestaurant.get(r.id)?.length && <EmptyState art={<Store />} title="No deals yet">Ask an administrator to add a deal for this restaurant.</EmptyState>}
             </div>
             {(() => {
               const deals = dealsByRestaurant.get(r.id) || [];
@@ -291,7 +289,7 @@ export default function RestaurantPortalClient() {
                 </section>
               );
             })()}
-          </section>
+          </Card>
         ))}
         <WorkspaceFooter />
       </section>

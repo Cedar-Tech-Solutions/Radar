@@ -8,6 +8,7 @@ import { EXPIRY_GRACE_PERIOD_DAYS } from "../../deal-lifecycle";
 import { STALE_AFTER_DAYS } from "../../review-queue";
 import { ownerConfirmationCurrent } from "../../owner-confirmation";
 import { reminderNote, type StaffReminder } from "../../staff-reminders";
+import { Card, CardHead } from "../../templates/Card";
 
 const DAY_MS = 86_400_000;
 
@@ -80,19 +81,10 @@ export default function StaffReminders({
   const blocked = canVerify ? null : "Your role does not include verifying deals.";
   const kinds = new Set(reminders.map((reminder) => reminder.kind));
   return (
-    <section className="portal-card quality-actions staff-reminders" aria-labelledby="staff-reminders-title">
-      <div className="portal-card-head">
-        <div>
-          <span className="kicker">REMINDERS</span>
-          <h2 id="staff-reminders-title">Renew or confirm</h2>
-          <p>
-            Deals that change soon: an end date coming up, a Verified label about to lapse, or a new draft from the
+    <Card className="quality-actions staff-reminders" aria-labelledby="staff-reminders-title">
+      <CardHead kicker="REMINDERS" title="Renew or confirm" titleId="staff-reminders-title" actions={<span className="status"><Bell aria-hidden="true" /> {reminders.length} open</span>}>Deals that change soon: an end date coming up, a Verified label about to lapse, or a new draft from the
             daily research. A new batch opens every day at noon Eastern. Check the deal&rsquo;s source, then pick the
-            action that matches what you found.
-          </p>
-        </div>
-        <span className="status"><Bell aria-hidden="true" /> {reminders.length} open</span>
-      </div>
+            action that matches what you found.</CardHead>
       <dl className="sw-reminder-help">
         {kinds.has("expiring") && (
           <>
@@ -170,6 +162,6 @@ export default function StaffReminders({
         })}
       </div>
       <Pager paged={paged} noun="reminder" onPage={setPage} />
-    </section>
+    </Card>
   );
 }

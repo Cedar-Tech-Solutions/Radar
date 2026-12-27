@@ -14,6 +14,7 @@ import { shrinkPhotoForUpload } from "../../../photo-resize";
 import { photoSrc } from "../../../photo-url";
 import type { AdminRestaurant, InviteResult } from "../types";
 import { useListScope, useWorkspace } from "../workspace";
+import { Card, EmptyState } from "../../../templates/Card";
 
 export default function RestaurantsTab() {
   const { data, busy, setBusy, setNotice, load, action, permissions, setConfirmDialog, canManageUsers } = useWorkspace();
@@ -77,7 +78,7 @@ export default function RestaurantsTab() {
         busy={busy}
         onDecide={async (id, decision, notes) => Boolean(await action({ action: "review_deal_change", id, status: decision, notes }))}
       />
-      <section className="portal-card">
+      <Card>
         <ListToolbar query={listQueryFor("restaurants")} onQuery={setListQueryFor("restaurants")} placeholder="Search by restaurant or website" label="Search restaurants" />
         <ListCount>{listCountLabel(restaurantList, data.restaurants.length, "restaurant", true)}</ListCount>
         <div className="inventory-table restaurant-manager-table">
@@ -137,17 +138,13 @@ export default function RestaurantsTab() {
             );
           })}
           {!data.restaurants.length ? (
-            <div className="portal-empty">
-              <Store />
-              <h3>No restaurants yet</h3>
-              <p>Restaurants are created automatically when a deal is added.</p>
-            </div>
+            <EmptyState art={<Store />} title="No restaurants yet">Restaurants are created automatically when a deal is added.</EmptyState>
           ) : !restaurantList.visible.length ? (
             <ListEmpty>No restaurant matches that search.</ListEmpty>
           ) : null}
         </div>
         <Pager paged={restaurantPage} noun="restaurant" onPage={setPageFor("restaurants", listQueryFor("restaurants"))} />
-      </section>
+      </Card>
       {photoDialog && <div className="overlay" onMouseDown={() => setPhotoDialog(null)}><section className="modal confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="photo-title" onMouseDown={(event) => event.stopPropagation()}><DialogFocus onClose={() => setPhotoDialog(null)} /><button className="close" aria-label="Close" onClick={() => setPhotoDialog(null)}><X/></button><span className="kicker">RESTAURANT PHOTO</span><h2 id="photo-title">{photoDialog.name}</h2>{photoDialog.photo_url && <img className="restaurant-photo-preview" src={photoSrc(photoDialog.photo_url)} alt=""/>}<label className="typed-confirmation">Image URL<input value={photoUrlInput} onChange={(event) => setPhotoUrlInput(event.target.value)} placeholder="https://…" autoComplete="off"/></label><label className="typed-confirmation">Or upload a file<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { const file = event.target.files?.[0]; if (file) uploadRestaurantPhoto(photoDialog.id,file); }} disabled={photoUploading}/></label><div className="editor-actions"><button onClick={() => setPhotoDialog(null)}>Cancel</button><button className="primary" disabled={busy === `set_restaurant_photo-${photoDialog.id}`} onClick={async () => { if (await action({action:"set_restaurant_photo",id:photoDialog.id,photoUrl:photoUrlInput})) setPhotoDialog(null); }}>Save URL</button></div></section></div>}{/* eslint-disable-line jsx-a11y/no-static-element-interactions, jsx-a11y/no-noninteractive-element-interactions, @next/next/no-img-element -- backdrop click-to-dismiss is a mouse convenience; photo URL is an arbitrary admin-set external image */}
       {inviteDialog && <div className="overlay" onMouseDown={() => setInviteDialog(null)}><section className="modal confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="invite-title" onMouseDown={(event) => event.stopPropagation()}><DialogFocus onClose={() => setInviteDialog(null)} /><button className="close" aria-label="Close" onClick={() => setInviteDialog(null)}><X/></button><span className="kicker">RESTAURANT PORTAL</span><h2 id="invite-title">Invite a manager for {inviteDialog.name}</h2>{!inviteResult ? <><label className="typed-confirmation">Manager email<input type="email" value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} placeholder="owner@restaurant.com" autoComplete="off"/></label><div className="editor-actions"><button onClick={() => setInviteDialog(null)}>Cancel</button><button className="primary" disabled={!inviteEmail.trim() || busy === `invite-${inviteDialog.id}`} onClick={async () => { const invite = await inviteManager(inviteDialog.id,inviteEmail); if (invite) setInviteResult(invite); }}>Send invitation</button></div></> : <><p>{inviteResult.delivered ? "The invitation email was sent." : "Email delivery is pilot-restricted — share this link with them directly."}</p><label className="typed-confirmation">Invite link<input readOnly value={inviteResult.link} onFocus={(event) => event.target.select()}/></label><div className="editor-actions"><button className="primary" onClick={() => setInviteDialog(null)}>Done</button></div></>}</section></div>}{/* eslint-disable-line jsx-a11y/no-static-element-interactions, jsx-a11y/no-noninteractive-element-interactions -- backdrop click-to-dismiss is a mouse convenience; the close button above is the keyboard-accessible dismissal */}
     </>

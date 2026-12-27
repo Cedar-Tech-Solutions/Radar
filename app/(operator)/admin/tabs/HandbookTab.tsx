@@ -9,6 +9,7 @@ import type { HandbookArticleView, HandbookPayload, HandbookSectionView } from "
 import { adminNavGroups, areaLabel, type AdminArea } from "../sections";
 import { StatePanel } from "../ui";
 import { useTabState } from "../workspace";
+import { Card, CardHead } from "../../../templates/Card";
 
 // Everything the reader can see, joined, so a search matches on a phrase from a step or a gotcha
 // and not only on a title — somebody looking for "waitlisted" or "confirmation phrase" is quoting
@@ -145,13 +146,8 @@ export default function HandbookTab() {
 
   return (
     <>
-      <section className="portal-card handbook-intro sw-handbook-intro">
-        <div className="portal-card-head">
-          <div>
-            <span className="kicker">STAFF HANDBOOK</span>
-            <h2>How the job works, and what to do when it does not</h2>
-          </div>
-        </div>
+      <Card className="handbook-intro sw-handbook-intro">
+        <CardHead kicker="STAFF HANDBOOK" title="How the job works, and what to do when it does not" />
         <p>
           Written for the moment something is refusing, delayed, or not where you expected it. Your own
           section comes first, then the parts every member of staff reads.
@@ -217,7 +213,7 @@ export default function HandbookTab() {
             ask an owner or admin for the permission the work needs; its articles appear here with it.
           </p>
         )}
-      </section>
+      </Card>
 
       {groups.length === 0 && (
         <StatePanel
@@ -231,14 +227,8 @@ export default function HandbookTab() {
       )}
 
       {groups.map((section) => (
-        <section className="portal-card handbook-section sw-handbook-section" key={section.id} id={section.id} aria-labelledby={`${section.id}-title`}>
-          <div className="portal-card-head">
-            <div>
-              <span className="kicker">{section.mine ? "YOUR ROLE" : section.everyone ? "EVERYONE" : "ALSO YOURS"}</span>
-              <h2 id={`${section.id}-title`}>{section.title}</h2>
-            </div>
-            <span className="creator-rate">{section.articles.length} article{section.articles.length === 1 ? "" : "s"}</span>
-          </div>
+        <Card className="handbook-section sw-handbook-section" key={section.id} id={section.id} aria-labelledby={`${section.id}-title`}>
+          <CardHead kicker={section.mine ? "YOUR ROLE" : section.everyone ? "EVERYONE" : "ALSO YOURS"} title={section.title} titleId={`${section.id}-title`} actions={<span className="creator-rate">{section.articles.length} article{section.articles.length === 1 ? "" : "s"}</span>} />
           <p className="handbook-blurb">{section.blurb}</p>
           {section.articles.map((article) => (
             <details key={article.id} id={article.id} className="handbook-article" open={Boolean(needle) || hash === article.id}>
@@ -270,7 +260,7 @@ export default function HandbookTab() {
               </div>
             </details>
           ))}
-        </section>
+        </Card>
       ))}
     </>
   );

@@ -13,8 +13,9 @@ import { ListCount, ListEmpty, Pager, pageRows } from "../../ListScope";
 import { STATUS_LABEL, linkLabel, shortDate, useCampaignList } from "../campaign-records";
 import { money } from "../format";
 import type { AdminAffiliateBalance, AdminCreatorRosterRow } from "../types";
-import { PanelHeader, StatePanel } from "../ui";
+import { StatePanel } from "../ui";
 import { useListScope, useTabState, useWorkspace } from "../workspace";
+import { Card, CardHead } from "../../../templates/Card";
 
 // The affiliate program: applications, the roster, what each affiliate is owed, and paying it.
 //
@@ -160,10 +161,8 @@ export default function AffiliatesTab() {
       </div>
       {/* Applications sit above the roster because they are the only thing in this tab that is
           a queue: everything below is a list you look things up in, this is work waiting. */}
-      <section className="portal-card">
-        <div className="portal-card-head">
-          <div><span className="kicker">CREATOR APPLICATIONS</span><h2>Waiting for review</h2></div>
-        </div>
+      <Card>
+        <CardHead kicker="CREATOR APPLICATIONS" title="Waiting for review" />
         {pendingCreatorApplications.length === 0 && (
           <ListEmpty>
             Nothing waiting. Applications arrive from <code>/for-creators</code> and appear here
@@ -210,13 +209,11 @@ export default function AffiliatesTab() {
           ))}
         </div>
         <Pager paged={applicationPage} noun="application" onPage={setPageFor("affiliates.applications")} />
-      </section>
+      </Card>
       {/* The roster answers "how is this person doing" without leaving the tab. The payouts
           list below is the same money seen the other way round — by invoice, for settling. */}
-      <section className="portal-card">
-        <div className="portal-card-head">
-          <div><span className="kicker">CREATORS</span><h2>Your roster</h2></div>
-        </div>
+      <Card>
+        <CardHead kicker="CREATORS" title="Your roster" />
         {roster.length === 0 && (
           <ListEmpty>
             No affiliates yet. Approving an application above creates the profile, mints the
@@ -303,18 +300,15 @@ export default function AffiliatesTab() {
             <Pager paged={pickPage} noun="pick" onPage={setPageFor("affiliates.picks")} />
           </>
         )}
-      </section>
+      </Card>
       {/* WHAT EACH AFFILIATE IS OWED, AND THE BUTTON THAT ACTUALLY PAYS IT.
           There is no "mark as paid" here any more. The button below creates a Stripe transfer to
           the affiliate's connected account through the same engine the portal's own payout
           button uses, and a row only ever says "paid" once Stripe reports the transfer landed.
           Where an affiliate cannot be paid, the reason takes the button's place rather than the
           button failing when pressed. */}
-      <section className="portal-card">
-        <div className="portal-card-head">
-          <div><span className="kicker">AFFILIATE BALANCES</span><h2>Who is owed what</h2></div>
-          <span className="creator-rate">{money(owedTotal.amount, owedTotal.currency)} in hold</span>
-        </div>
+      <Card>
+        <CardHead kicker="AFFILIATE BALANCES" title="Who is owed what" actions={<span className="creator-rate">{money(owedTotal.amount, owedTotal.currency)} in hold</span>} />
         {(data.affiliateBalances || []).length === 0 && (
           <ListEmpty>
             Nobody is owed anything yet. A row appears here the first time someone an affiliate
@@ -360,11 +354,9 @@ export default function AffiliatesTab() {
           })}
         </div>
         <Pager paged={balancePage} noun="balance" onPage={setPageFor("affiliates.balances")} />
-      </section>
-      <section className="portal-card">
-        <div className="portal-card-head">
-          <div><span className="kicker">PAYOUTS</span><h2>Money that has left</h2></div>
-        </div>
+      </Card>
+      <Card>
+        <CardHead kicker="PAYOUTS" title="Money that has left" />
         {(data.creatorPayouts || []).length === 0 && (
           <ListEmpty>
             No money has gone out yet. Every payout here carries the Stripe transfer behind it,
@@ -386,11 +378,9 @@ export default function AffiliatesTab() {
           ))}
         </div>
         <Pager paged={payoutPage} noun="payout" onPage={setPageFor("affiliates.payouts")} />
-      </section>
-      <section className="portal-card">
-        <div className="portal-card-head">
-          <div><span className="kicker">CREATOR COMMISSIONS</span><h2>The ledger</h2></div>
-        </div>
+      </Card>
+      <Card>
+        <CardHead kicker="CREATOR COMMISSIONS" title="The ledger" />
         {(data.creatorCommissions || []).length === 0 && (
           <ListEmpty>
             The ledger is empty. One row is written per paid invoice, the moment Stripe reports
@@ -448,7 +438,7 @@ export default function AffiliatesTab() {
           ))}
         </div>
         <Pager paged={commissionPage} noun="commission" onPage={setPageFor("affiliates.commissions")} />
-      </section>
+      </Card>
       {reasonDialog && (
         <ReasonDialogView dialog={reasonDialog} busy={busy === reasonDialog.busyKey} onClose={() => setReasonDialog(null)} />
       )}
@@ -527,12 +517,12 @@ function AffiliateDetail({ creator, campaigns, onRetry, onClose, onOpenCampaign,
   };
   return (
     <div className="sw-aff-detail">
-      <PanelHeader
+      <CardHead
         title={`@${creator.handle}`}
         actions={<button type="button" onClick={onClose}>Close</button>}
       >
         {creator.display_name || "No display name"} · {(creator.commission_rate_bps / 100).toFixed(creator.commission_rate_bps % 100 ? 2 : 0)}% commission · {creator.status}
-      </PanelHeader>
+      </CardHead>
       <div className="portal-stats sw-camp-stats">
         <article><div><b>{creator.visits.toLocaleString()}</b><span>Visits, all time</span></div></article>
         <article><div><b>{creator.visits30.toLocaleString()}</b><span>Visits, last 30 days</span></div></article>

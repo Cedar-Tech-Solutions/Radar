@@ -24,10 +24,8 @@
 .sw-spin { animation: sw-spin 1s linear infinite; }
 @keyframes sw-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .sw-spin { animation: none; } }
-.sw-panel-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
-.sw-panel-head h2 { margin: 0; font-size: 1.05rem; }
-.sw-panel-head p { margin: 4px 0 0; color: var(--muted); font-size: 0.9rem; }
-.sw-panel-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+/* Card headings and their controls are app/templates/Card.tsx, styled in the "Cards" block of
+   app/clean-ui.css. */
 .sw-geo { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end; border: 0; padding: 0; margin: 0 0 12px; }
 .sw-geo label { display: grid; gap: 4px; font-size: 0.8rem; color: var(--muted); min-width: 140px; }
 .sw-geo select, .sw-geo input { min-height: 36px; }
@@ -252,8 +250,8 @@
 .portal .sw-camp-alltime { margin-top: 14px; }
 .portal .sw-camp-alltime summary { cursor: pointer; color: var(--muted); font-weight: 650; padding: 6px 0; }
 .portal .sw-camp-back { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 10px; }
-.portal .sw-panel-actions button { display: inline-flex; align-items: center; gap: 6px; }
-.portal .sw-panel-actions button svg { width: 14px; height: 14px; }
+.portal .portal-card-actions button { display: inline-flex; align-items: center; gap: 6px; }
+.portal .portal-card-actions button svg { width: 14px; height: 14px; }
 .portal .sw-camp-detail-link { margin: 4px 0 14px; }
 .portal .sw-camp-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 18px; margin: 0 0 12px; }
 .portal .sw-camp-facts dt { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }

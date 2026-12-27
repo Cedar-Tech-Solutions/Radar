@@ -1,10 +1,11 @@
 "use client";
 import { useMemo, useState, type ReactNode } from "react";
 import { ArrowRight, ChevronDown, ChevronRight } from "lucide-react";
-import { GeoFilter, PanelHeader, StatePanel, countryName, geoFromSearch, geoIsSet, geoQuery, matchesGeo, type GeoFilterValue } from "../ui";
+import { GeoFilter, StatePanel, countryName, geoFromSearch, geoIsSet, geoQuery, matchesGeo, type GeoFilterValue } from "../ui";
 import { buildCoverageTree, stalePercent, type CoverageNode } from "../coverage-tree";
 import { usePagedRows, useTabState, useWorkspace } from "../workspace";
 import { Pager } from "../../ListScope";
+import { Card, CardHead } from "../../../templates/Card";
 
 // Where Radar has deals, as a hierarchy: country, province or state, city, postal area. It used to
 // be a grid of launch-market cards at the foot of the overview, which said nothing about the
@@ -123,8 +124,8 @@ export default function CoverageTab() {
 
   return (
     <div className="sw-coverage">
-      <section className="portal-card" aria-label="Deals by place">
-        <PanelHeader
+      <Card aria-label="Deals by place">
+        <CardHead
           title="Deals by place"
           actions={!filtering && tree.roots.length > 0 ? (
             <>
@@ -141,7 +142,7 @@ export default function CoverageTab() {
           Live, draft, scheduled and paused deals by country, province or state, city and postal area (the first three
           characters of a postal code or ZIP). Open a level to see what is inside it; &ldquo;Deals&rdquo; opens the
           inventory filtered to that city or area. Brand-wide and national offers have no single place, so they are not counted here.
-        </PanelHeader>
+        </CardHead>
         <GeoFilter places={places} value={geo} onChange={setGeo} label="Show coverage in" />
         {!rows.length ? (
           <StatePanel kind="empty" title="No deals with a place yet">
@@ -187,16 +188,16 @@ export default function CoverageTab() {
             </small>
           </>
         )}
-      </section>
+      </Card>
 
-      <section className="portal-card" aria-label="Launch markets">
-        <PanelHeader
+      <Card aria-label="Launch markets">
+        <CardHead
           title="Launch markets"
           actions={<button type="button" className="sw-link" aria-expanded={marketsOpen} onClick={() => setMarketsOpen(!marketsOpen)}>{marketsOpen ? "Hide" : "Show"}</button>}
         >
           The markets Radar is launching or has launched, each with a target number of live offers. Empty searches are
           searches there in the last 90 days that found nothing: a sign the catalog is missing what people look for.
-        </PanelHeader>
+        </CardHead>
         {marketsOpen && (!data.coverage?.length ? (
           <StatePanel kind="empty" title="No launch markets set up">Launch markets are added by the team that plans market launches.</StatePanel>
         ) : !markets.length ? (
@@ -245,7 +246,7 @@ export default function CoverageTab() {
             <Pager paged={marketPage} noun="market" onPage={setMarketPage} />
           </div>
         ))}
-      </section>
+      </Card>
     </div>
   );
 }

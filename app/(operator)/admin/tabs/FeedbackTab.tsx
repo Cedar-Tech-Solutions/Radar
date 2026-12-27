@@ -2,9 +2,10 @@
 import { useMemo, useState } from "react";
 import { ListCount, ListToolbar, listCountLabel, Pager, pageRows, selectRows, type ListSelection } from "../../ListScope";
 import type { AdminFeedback } from "../types";
-import { PanelHeader, StaffTime, StatePanel } from "../ui";
+import { StaffTime, StatePanel } from "../ui";
 import { useListScope, useTabState, useWorkspace } from "../workspace";
 import { DecisionNote } from "./DecisionNote";
+import { Card, CardHead } from "../../../templates/Card";
 
 // What people send from the "Send feedback" button on the public site (app/api/feedback/route.ts,
 // kicker "Alpha feedback"). The form offers four types, and they split into two different jobs:
@@ -165,7 +166,7 @@ export default function FeedbackTab() {
     const paged = pageRows(list.matched, pageFor(listKey, feedbackReset));
     return (
       <section className="sw-feedback-group" aria-label={title}>
-        <PanelHeader title={title}>{blurb}</PanelHeader>
+        <CardHead title={title}>{blurb}</CardHead>
         {!total ? (
           <StatePanel kind="empty" title={`No ${noun}s yet`}>{emptyWhy}</StatePanel>
         ) : !list.matched.length ? (
@@ -188,10 +189,10 @@ export default function FeedbackTab() {
   }
 
   return (
-    <section className="portal-card sw-feedback">
-      <PanelHeader title="Product feedback" actions={<span className="status on">{navCounts.openFeedback} need action</span>}>
+    <Card className="sw-feedback">
+      <CardHead title="Product feedback" actions={<span className="status on">{navCounts.openFeedback} need action</span>}>
         Notes people send with the Send feedback button on the site. Problems with Radar today are tester feedback; ideas for what it should do next are product feedback.
-      </PanelHeader>
+      </CardHead>
       <ListToolbar query={query} onQuery={setListQueryFor("feedback")} placeholder="Search by message, area, sender or deal" label="Search feedback">
         <label className="sw-filter">
           <span>Type</span>
@@ -235,6 +236,6 @@ export default function FeedbackTab() {
           )}
         </>
       )}
-    </section>
+    </Card>
   );
 }

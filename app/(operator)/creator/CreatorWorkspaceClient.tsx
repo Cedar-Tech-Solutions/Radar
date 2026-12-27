@@ -6,6 +6,7 @@ import RadarMark from "../../RadarMark";
 import { ListCount, ListEmpty, listCountLabel, ListToolbar, selectRows, ShowAllRow } from "../ListScope";
 import TrendChart from "../TrendChart";
 import { WorkspaceError, WorkspaceFooter, WorkspaceHeader, WorkspaceLoading, WorkspaceNotice } from "../../templates/Workspace";
+import { Card, CardHead } from "../../templates/Card";
 
 const EARNING_STATUS: Record<string, string> = { pending: "Owed", paid: "Paid", void: "Reversed" };
 
@@ -254,10 +255,8 @@ export default function CreatorWorkspaceClient() {
         />
         <WorkspaceNotice notice={notice} onDismiss={() => setNotice("")} />
 
-        <section className="portal-card">
-          <div className="portal-card-head">
-            <div><span className="kicker">YOUR LINK</span><h2>Share this anywhere</h2></div>
-          </div>
+        <Card>
+          <CardHead kicker="YOUR LINK" title="Share this anywhere" />
           <div className="creator-link">
             <code>{link || "…"}</code>
             <button
@@ -317,25 +316,16 @@ export default function CreatorWorkspaceClient() {
               <TrendChart label="Visits" rows={data.stats.visitTrend} />
             </div>
           )}
-          {!data.stats.visits && <p className="list-count-line">No visits through your link yet. Accounts are only counted when someone signs up after following it.</p>}
-        </section>
+          {!data.stats.visits && <ListEmpty>No visits through your link yet. Accounts are only counted when someone signs up after following it.</ListEmpty>}
+        </Card>
 
         {/* A creator's taste, which is the thing their audience actually follows them for and the
             one thing every other panel here measures rather than captures. A pick shows up twice:
             as a rail on the home page for anyone who arrives through their link, and as a byline
             on the deal's own page for everybody. */}
-        <section className="portal-card">
-          <div className="portal-card-head">
-            <div>
-              <span className="kicker">YOUR PICKS</span>
-              <h2>Deals you stand behind</h2>
-              <p>
-                These show up as &ldquo;Picks by {data.profile.displayName || data.profile.name}&rdquo; for anyone who opens Radar through your link, and your name appears on the deal&apos;s own page.
-                The line you write is the reason someone taps it &mdash; say what you would say in a video, not what the listing already says.
-              </p>
-            </div>
-            <span className="status on">{data.picks.items.length} of {data.picks.max}</span>
-          </div>
+        <Card>
+          <CardHead kicker="YOUR PICKS" title="Deals you stand behind" actions={<span className="status on">{data.picks.items.length} of {data.picks.max}</span>}>These show up as &ldquo;Picks by {data.profile.displayName || data.profile.name}&rdquo; for anyone who opens Radar through your link, and your name appears on the deal&apos;s own page.
+                The line you write is the reason someone taps it &mdash; say what you would say in a video, not what the listing already says.</CardHead>
 
           {data.picks.items.length > 0 && (
             <div className="inventory-table creator-picks-admin">
@@ -430,27 +420,21 @@ export default function CreatorWorkspaceClient() {
                 })}
               </div>
             ) : (
-              <p className="list-count-line">Nothing live matched that. Only deals currently on the site can be featured.</p>
+              <ListEmpty>Nothing live matched that. Only deals currently on the site can be featured.</ListEmpty>
             )
           )}
 
           {!data.picks.items.length && !pickResults && (
-            <p className="list-count-line">Nothing featured yet. Search above, or feature one of the deals your audience already opened.</p>
+            <ListEmpty>Nothing featured yet. Search above, or feature one of the deals your audience already opened.</ListEmpty>
           )}
-        </section>
+        </Card>
 
         {/* What their audience opened once it arrived - any deal, not only the ones they sent in.
             This is the editorial signal: it says which food their followers actually came for,
             which is a better basis for what to post next than a guess. */}
         {data.stats.audienceDeals.length > 0 && (
-          <section className="portal-card">
-            <div className="portal-card-head">
-              <div>
-                <span className="kicker">YOUR AUDIENCE</span>
-                <h2>What they opened</h2>
-                <p>Deals people opened after following your link, ranked by how often. &ldquo;Went to the restaurant&rdquo; means they left Radar for the restaurant&apos;s own page, which is the closest thing we record to someone actually going to claim it.</p>
-              </div>
-            </div>
+          <Card>
+            <CardHead kicker="YOUR AUDIENCE" title="What they opened">Deals people opened after following your link, ranked by how often. &ldquo;Went to the restaurant&rdquo; means they left Radar for the restaurant&apos;s own page, which is the closest thing we record to someone actually going to claim it.</CardHead>
             <div className="inventory-table creator-audience-table">
               {data.stats.audienceDeals.map((deal) => (
                 <article key={deal.deal_id}>
@@ -480,16 +464,14 @@ export default function CreatorWorkspaceClient() {
                 </article>
               ))}
             </div>
-          </section>
+          </Card>
         )}
 
         {/* One link per post, so "which video worked" has an answer. The label is part of the
             URL rather than something registered up front — nothing has to be created here before
             a link can be used, and a label first seen on a real visit simply starts appearing. */}
-        <section className="portal-card">
-          <div className="portal-card-head">
-            <div><span className="kicker">LINK PER POST</span><h2>Track a single video</h2></div>
-          </div>
+        <Card>
+          <CardHead kicker="LINK PER POST" title="Track a single video" />
           <label className="typed-confirmation campaign-builder">
             Label for this post
             <input
@@ -532,16 +514,10 @@ export default function CreatorWorkspaceClient() {
               ))}
             </div>
           )}
-        </section>
+        </Card>
 
-        <section className="portal-card">
-          <div className="portal-card-head">
-            <div>
-              <span className="kicker">EARNINGS</span>
-              <h2>Radar Pro</h2>
-            </div>
-            <span className="creator-rate">{(data.earnings.rateBps / 100).toFixed(data.earnings.rateBps % 100 ? 2 : 0)}% of every payment</span>
-          </div>
+        <Card>
+          <CardHead kicker="EARNINGS" title="Radar Pro" actions={<span className="creator-rate">{(data.earnings.rateBps / 100).toFixed(data.earnings.rateBps % 100 ? 2 : 0)}% of every payment</span>} />
           {/* Grouped by currency rather than summed. Radar Pro is quoted in several, and one
               total across them would be a number with no meaning behind it. */}
           {data.earnings.byCurrency.length > 0 ? (
@@ -555,7 +531,7 @@ export default function CreatorWorkspaceClient() {
               ))}
             </div>
           ) : (
-            <p className="list-count-line">Nothing yet. Earnings appear here when someone subscribes to Radar Pro through your link, and again every time they renew.</p>
+            <ListEmpty>Nothing yet. Earnings appear here when someone subscribes to Radar Pro through your link, and again every time they renew.</ListEmpty>
           )}
           {data.earnings.recent.length > 0 && (
             <div className="inventory-table creator-earnings-table">
@@ -571,13 +547,10 @@ export default function CreatorWorkspaceClient() {
               ))}
             </div>
           )}
-        </section>
+        </Card>
 
-        <section className="portal-card">
-          <div className="portal-card-head">
-            <div><span className="kicker">SUBMISSIONS</span><h2>Deals you have sent in</h2></div>
-            <button onClick={() => { setFieldErrors({}); setEditor({ ...BLANK }); }}><Plus /> New submission</button>
-          </div>
+        <Card>
+          <CardHead kicker="SUBMISSIONS" title="Deals you have sent in" actions={<button onClick={() => { setFieldErrors({}); setEditor({ ...BLANK }); }}><Plus /> New submission</button>} />
           <ListToolbar query={query} onQuery={setQuery} placeholder="Search by restaurant, deal, area, or reference" label="Search submissions" />
           <ListCount>{listCountLabel(submissionList, data.submissions.length, "submission", showAll)}</ListCount>
           <div className="inventory-table creator-submission-table">
@@ -618,7 +591,7 @@ export default function CreatorWorkspaceClient() {
             )}
           </div>
           <ShowAllRow selection={submissionList} total={data.submissions.length} noun="submission" showAll={showAll} onShowAll={() => setShowAll(true)} />
-        </section>
+        </Card>
         <WorkspaceFooter />
       </section>
 

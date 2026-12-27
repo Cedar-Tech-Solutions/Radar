@@ -170,5 +170,5 @@ test("the overview groups the queue by why each deal is in it, and says why on e
   for (const reason of ["live_unchecked", "live_stale", "draft"]) assert.match(overview, new RegExp(`reason: "${reason}",\\s*title:`));
   assert.match(overview, /reviewItemReason\(item, now\)/);
   // Only roles that work on deals are sent the queue, so only they see the panel.
-  assert.match(overview, /\{canWorkDeals && \(\s*<section className="portal-card quality-actions sw-ov-review"/);
+  assert.match(overview, /\{canWorkDeals && \(\s*<Card className="quality-actions sw-ov-review"/);
 });

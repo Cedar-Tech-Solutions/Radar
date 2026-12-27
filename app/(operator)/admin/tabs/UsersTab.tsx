@@ -29,8 +29,9 @@ import {
 import { DELETION_GRACE_DAYS } from "../../../account-purge";
 import { isProUser, setsEqual, sqlDate } from "../format";
 import type { AdminActionPayload, AdminUser } from "../types";
-import { countryName, PanelHeader, StatePanel } from "../ui";
+import { countryName, StatePanel } from "../ui";
 import { useListScope, useTabState, useWorkspace } from "../workspace";
+import { Card, CardHead } from "../../../templates/Card";
 
 // The Users section: every account (the newest 500, as GET /api/admin loads them), searchable and
 // filterable, with one account open in a detail panel beside the list. Role changes, creator
@@ -220,10 +221,10 @@ export default function UsersTab() {
   return (
     <>
       <div className="sw-users">
-        <section className="portal-card sw-users-list">
-          <PanelHeader title="Accounts">
+        <Card className="sw-users-list">
+          <CardHead title="Accounts">
             Everyone who has signed up, newest first. Pick an account to see its plan, settings and access, and to change its role.
-          </PanelHeader>
+          </CardHead>
           <ListToolbar query={listQueryFor("users")} onQuery={setListQueryFor("users")} placeholder="Search by name, email, postal code or country" label="Search users" />
           <div className="sw-users-filters" role="group" aria-label="Filter accounts">
             {filterSelect("Filter by role", userRoleFilter, setUserRoleFilter, options.roles.map((r) => ({ value: r, label: formatRole(r) })), "All roles")}
@@ -269,9 +270,9 @@ export default function UsersTab() {
             <ListEmpty>No account matches these filters. <button type="button" className="sw-link" onClick={clearFilters}>Clear filters</button> to see everyone again.</ListEmpty>
           )}
           <Pager paged={userPage} noun="account" onPage={setPageFor("users", userReset)} />
-        </section>
+        </Card>
 
-        <section ref={detailRef} className="portal-card sw-user-detail" aria-label="Account details">
+        <Card ref={detailRef} className="sw-user-detail" aria-label="Account details">
           {!selected ? (
             <StatePanel kind="empty" title="No account selected">Pick an account from the list to see its plan, settings and access.</StatePanel>
           ) : (() => {
@@ -416,7 +417,7 @@ export default function UsersTab() {
               </>
             );
           })()}
-        </section>
+        </Card>
       </div>
       {roleDialog && (() => {
         const noChange = desiredRole === roleDialog.role && (desiredRole !== "custom" || setsEqual(desiredCustomPermissions, effectivePermissionsFor(roleDialog)));

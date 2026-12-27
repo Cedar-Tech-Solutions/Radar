@@ -2,7 +2,8 @@
 import { useState } from "react";
 import { Download, PlugZap, ShieldCheck, Smartphone } from "lucide-react";
 import { useWorkspace, useTabState } from "../workspace";
-import { EMPTY_GEO, GeoFilter, StatePanel, PanelHeader, type GeoFilterValue } from "../ui";
+import { EMPTY_GEO, GeoFilter, StatePanel, type GeoFilterValue } from "../ui";
+import { Card, CardHead } from "../../../templates/Card";
 
 // THE DEVELOPER SECTION.
 // What only the developer role (and owners) need: which services are configured, why email
@@ -75,8 +76,8 @@ export default function DeveloperTab() {
   return (
     <>
       {canUseDeveloperTools ? (
-        <section className="portal-card sw-dev">
-          <PanelHeader title="Integrations">Which outside services this deployment is configured to use. Values are never shown, only whether each is set.</PanelHeader>
+        <Card className="sw-dev">
+          <CardHead title="Integrations">Which outside services this deployment is configured to use. Values are never shown, only whether each is set.</CardHead>
           <ul className="sw-dev-checks">
             {([
               ["Mapbox (maps and geocoding)", integrations.mapbox, "MAPBOX_ACCESS_TOKEN"],
@@ -90,11 +91,11 @@ export default function DeveloperTab() {
               </li>
             ))}
           </ul>
-          <PanelHeader title="Email delivery readiness">
+          <CardHead title="Email delivery readiness">
             {integrations.deliveryReady
               ? "Every safety rail is in place: invitations and digests can be sent."
               : "Delivery is off. Staff on the Mailing list see only that invitations cannot be sent; this is why."}
-          </PanelHeader>
+          </CardHead>
           <ul className="sw-dev-checks">
             {READINESS.map(([key, label, hint]) => {
               const ok = integrations.deliveryReadiness?.[key];
@@ -107,14 +108,14 @@ export default function DeveloperTab() {
               );
             })}
           </ul>
-        </section>
+        </Card>
       ) : (
         <StatePanel kind="empty" title="Integration status is for the developer role.">Exports below are still available to you.</StatePanel>
       )}
 
       {canUseDeveloperTools && (
-        <section className="portal-card sw-dev">
-          <PanelHeader title="Test purchases and app review">How Pro that nobody paid for shows up, so it is not mistaken for revenue.</PanelHeader>
+        <Card className="sw-dev">
+          <CardHead title="Test purchases and app review">How Pro that nobody paid for shows up, so it is not mistaken for revenue.</CardHead>
           <div className="sw-dev-note">
             <Smartphone aria-hidden="true" />
             <div>
@@ -122,13 +123,13 @@ export default function DeveloperTab() {
               <p>An App Review account that must see paid features is given Pro with a comp in Admin, with a reason, and that grant is audited. Stripe test-mode payments never reach production; check the Stripe dashboard&apos;s test mode for them.</p>
             </div>
           </div>
-        </section>
+        </Card>
       )}
 
-      <section className="portal-card sw-dev">
-        <PanelHeader title="Exports">
+      <Card className="sw-dev">
+        <CardHead title="Exports">
           Made on the server, limited to what your role can read, and recorded in the audit log with the filters used. Nothing is exported from the browser.
-        </PanelHeader>
+        </CardHead>
         {!canExport ? (
           <StatePanel kind="empty" title="Exports are for the developer role.">Ask a developer or an owner for the file you need.</StatePanel>
         ) : (
@@ -164,7 +165,7 @@ export default function DeveloperTab() {
             {result && <StatePanel kind={result.kind === "error" ? "error" : "success"} title={result.kind === "error" ? "Export failed" : "Export ready"}>{result.text}</StatePanel>}
           </>
         )}
-      </section>
+      </Card>
     </>
   );
 }

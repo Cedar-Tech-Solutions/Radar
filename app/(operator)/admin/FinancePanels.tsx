@@ -4,9 +4,10 @@ import { BadgeCheck, Megaphone, MessageSquare, RefreshCw, UserMinus } from "luci
 import TrendChart from "../TrendChart";
 import { CANCEL_REASON_LABELS, money, percent, SAVE_OFFER_LABELS, TRIAL_DAYS_LABEL } from "./format";
 import type { ActionErrorBody, AdminActionPayload } from "./types";
-import { PanelHeader, StatePanel } from "./ui";
+import { StatePanel } from "./ui";
 import { usePagedRows, useTabState, useWorkspace } from "./workspace";
 import { Pager } from "../ListScope";
+import { Card, CardHead } from "../../templates/Card";
 
 // The money panels: revenue, subscription movement, the affiliate program, why people cancel,
 // the subscription switches, retention and comped accounts.
@@ -71,19 +72,19 @@ function FinanceGate({ title }: { title: string }) {
   const { data, canManageFinance } = useWorkspace();
   if (!canManageFinance)
     return (
-      <section className="portal-card">
-        <PanelHeader title={title} />
+      <Card>
+        <CardHead title={title} />
         <StatePanel kind="empty" title="Needs the finance permission">
           These figures are shown to staff with manage_finance. Ask an owner if your job needs them.
         </StatePanel>
-      </section>
+      </Card>
     );
   if (!data.metrics)
     return (
-      <section className="portal-card">
-        <PanelHeader title={title} />
+      <Card>
+        <CardHead title={title} />
         <StatePanel kind="error" title="The finance figures did not load">Reload the workspace to try again.</StatePanel>
-      </section>
+      </Card>
     );
   return null;
 }
@@ -104,10 +105,10 @@ export function RevenuePanel() {
   );
   if (!metrics || !visible) return <FinanceGate title="Revenue" />;
   return (
-    <section className="portal-card">
-      <PanelHeader title="Revenue">
+    <Card>
+      <CardHead title="Revenue">
         Money actually collected, taken from paid Stripe invoices rather than from a headcount — the users table cannot tell a monthly subscriber from an annual one. Split by currency, because a single total across several is wrong in all of them. App Store purchases are billed by Apple and never appear here.
-      </PanelHeader>
+      </CardHead>
       <div className="quality-grid">
         {metrics.revenue.byCurrency.map((row) => (
           <article key={`rev-${row.currency}`}>
@@ -132,7 +133,7 @@ export function RevenuePanel() {
           <TrendChart label="Invoices paid" rows={invoiceTrend} />
         </div>
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -150,10 +151,10 @@ export function SubscriptionMovementPanel() {
   const paying = data.growth?.users.pro_paying || 0;
   const { started30, canceled30 } = metrics.subscriptions.totals;
   return (
-    <section className="portal-card">
-      <PanelHeader title="Subscription movement">
+    <Card>
+      <CardHead title="Subscription movement">
         Starts and cancellations as they arrive from Stripe. These begin the day the webhook started recording them — earlier subscriptions cannot be backfilled, so a thin early chart means missing history rather than a quiet month.
-      </PanelHeader>
+      </CardHead>
       <div className="quality-grid">
         <article><b>{started30}</b><span>Started (30 days)</span></article>
         <article><b>{canceled30}</b><span>Canceled (30 days)</span></article>
@@ -164,7 +165,7 @@ export function SubscriptionMovementPanel() {
         <TrendChart label="Subscriptions started" rows={metrics.subscriptions.started} />
         <TrendChart label="Subscriptions canceled" rows={metrics.subscriptions.canceled} />
       </div>
-    </section>
+    </Card>
   );
 }
 
@@ -175,10 +176,10 @@ export function AffiliateProgramPanel() {
   if (!metrics || !visible) return <FinanceGate title="Affiliate program" />;
   const totals = metrics.affiliate.totals;
   return (
-    <section className="portal-card">
-      <PanelHeader title="Affiliate program">
+    <Card>
+      <CardHead title="Affiliate program">
         Creators, what their links brought, and what the program owes. <b>Referred subscribers</b> is the number the commission is a share of — referred signups are interesting, referred signups that went on to pay are the deal working.
-      </PanelHeader>
+      </CardHead>
       <div className="quality-grid">
         <article><b>{totals.active_creators}</b><span>Active creators</span></article>
         <article><b>{totals.pending_applications}</b><span>Applications waiting</span></article>
@@ -207,7 +208,7 @@ export function AffiliateProgramPanel() {
           A row appears the first time someone who arrived on a creator&apos;s link pays an invoice.
         </StatePanel>
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -218,10 +219,10 @@ export function CancellationReasonsPanel() {
   const [notePage, setNotePage] = usePagedRows("finance.churnNotes", metrics?.churn.notes ?? []);
   if (!metrics || !visible) return <FinanceGate title="Why people cancel" />;
   return (
-    <section className="portal-card">
-      <PanelHeader title="Why people cancel">
+    <Card>
+      <CardHead title="Why people cancel">
         Answered on the way to the billing portal, so the reason is captured at the moment somebody decides to leave. These record an <b>intent</b> to cancel — the portal is Stripe&apos;s and some change their mind in it.
-      </PanelHeader>
+      </CardHead>
       <div className="audit-list">
         {metrics.churn.reasons.map((row) => (
           <article key={`churn-${row.reason}`}>
@@ -258,7 +259,7 @@ export function CancellationReasonsPanel() {
         </div>
       )}
       <Pager paged={notePage} noun="note" onPage={setNotePage} />
-    </section>
+    </Card>
   );
 }
 
@@ -289,10 +290,10 @@ export function SubscriptionSwitchesPanel() {
     });
   }
   return (
-    <section className="portal-card">
-      <PanelHeader title="Subscription switches">
+    <Card>
+      <CardHead title="Subscription switches">
         Take effect immediately, with no deploy, and every change is in the audit log. Turning free trials off does not end a trial already running — Stripe owns that subscription, and it finishes the way it was sold.
-      </PanelHeader>
+      </CardHead>
       {!definitions.length ? (
         <StatePanel kind="empty" title="No switches defined">Switches are defined in app/settings.ts.</StatePanel>
       ) : (
@@ -322,7 +323,7 @@ export function SubscriptionSwitchesPanel() {
           })}
         </div>
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -333,10 +334,10 @@ export function RetentionPanel() {
   if (!metrics || !visible) return <FinanceGate title="Retention" />;
   const totals = metrics.lifecycle.totals;
   return (
-    <section className="portal-card">
-      <PanelHeader title="Retention">
+    <Card>
+      <CardHead title="Retention">
         What was offered on the way out and whether it worked, plus the kinds of &ldquo;on Pro but not currently paying&rdquo;. A pause is the one to watch: people who pause come back, people who cancel mostly do not.
-      </PanelHeader>
+      </CardHead>
       <div className="quality-grid">
         <article><b>{totals.paused}</b><span>Paused right now</span></article>
         <article><b>{totals.trialing}</b><span>On a free trial</span></article>
@@ -359,7 +360,7 @@ export function RetentionPanel() {
       {!metrics.lifecycle.saveOffers.length && (
         <StatePanel kind="empty" title="No save offers made yet">An offer is recorded whenever somebody answers the cancellation survey.</StatePanel>
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -375,10 +376,10 @@ export function CompedAccountsPanel() {
   const [grantPage, setGrantPage] = usePagedRows("finance.grants", metrics?.grants ?? []);
   if (!metrics || !visible) return <FinanceGate title="Comped accounts" />;
   return (
-    <section className="portal-card">
-      <PanelHeader title="Comped accounts">
+    <Card>
+      <CardHead title="Comped accounts">
         Pro without a Stripe subscription behind it: a comped month after a bad experience, or access held open while a refund is sorted out. Every grant needs a reason and lands in the audit log. Revoking never drops someone who also has a real subscription.
-      </PanelHeader>
+      </CardHead>
       <div className="editor-grid comp-form">
         <label>Account email
           <input value={compEmail} onChange={(event) => setCompEmail(event.target.value)} placeholder="someone@example.com" type="email"/>
@@ -429,7 +430,7 @@ export function CompedAccountsPanel() {
       {!metrics.grants.length && (
         <StatePanel kind="empty" title="No comped accounts">Nobody has Pro from a grant right now.</StatePanel>
       )}
-    </section>
+    </Card>
   );
 }
 

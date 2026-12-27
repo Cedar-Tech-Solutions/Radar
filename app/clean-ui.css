@@ -454,3 +454,25 @@ html[data-theme="dark"] .deal-copy p.deal-offer-line {
 .portal-main > footer.workspace-foot { flex-wrap: wrap; gap: 6px 24px; font-size: 13px; }
 .portal-main > footer.workspace-foot .change-notice { flex-basis: 100%; margin: 0; }
 .portal-main > footer.workspace-foot .change-notice a { color: inherit; }
+
+/* ---------------------------------------------------------------------------------------------
+   Cards: one heading for every card in every workspace (app/templates/Card.tsx).
+
+   The title is the display size in the dashboard and the partner portals, where a page holds a
+   few cards, and compact in the staff workspace, where a tab holds many. The staff workspace used
+   to mix the two on one tab, depending on which helper a card happened to be written with.
+   --------------------------------------------------------------------------------------------- */
+.portal-card-head { gap: 12px 16px; }
+.portal-card-head > div:first-child { flex: 1 1 0; min-width: 0; }
+.portal-card-actions { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; max-width: 60%; }
+/* On a phone the controls go under the words rather than squeezing them. */
+@media (max-width: 640px) {
+  .portal-card-head { flex-wrap: wrap; }
+  .portal-card-head > div:first-child { flex-basis: 100%; }
+  .portal-card-actions { max-width: 100%; justify-content: flex-start; }
+}
+.admin-portal .portal-card-head { align-items: flex-end; margin-bottom: 12px; }
+.admin-portal .portal-card-head h2 { font-size: 1.05rem; margin: 0; }
+.admin-portal .portal-card-head .dash-card-note { font-size: 0.9rem; }
+/* A status beside a card's heading stays on one line; it used to break under its icon. */
+.portal-card-actions > .status { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }

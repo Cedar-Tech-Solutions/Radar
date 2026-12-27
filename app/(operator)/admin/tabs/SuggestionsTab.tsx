@@ -9,9 +9,10 @@ import {
 import { SUGGESTION_REJECTION_REASONS, customReasonProblem, resolveRejectionReason, type SuggestionRejectionCode } from "../../../suggestion-review";
 import { sqlDate } from "../format";
 import type { AdminSuggestion } from "../types";
-import { EMPTY_GEO, GeoFilter, PanelHeader, StatePanel, matchesGeo, type GeoFilterValue } from "../ui";
+import { EMPTY_GEO, GeoFilter, StatePanel, matchesGeo, type GeoFilterValue } from "../ui";
 import { LIST_PAGE_SIZE, Pager, pageRows } from "../../ListScope";
 import { useListScope, useTabState, useWorkspace } from "../workspace";
+import { Card, CardHead } from "../../../templates/Card";
 
 /**
  * A suggestions row as /api/admin returns it (SELECT * FROM suggestions). AdminSuggestion names
@@ -128,20 +129,20 @@ export default function SuggestionsTab() {
 
   if (!suggestions.length) {
     return (
-      <section className="portal-card">
+      <Card>
         <StatePanel kind="empty" title="No suggestions have been sent in">
           Suggestions arrive from the public form, signed-in readers and creators&apos; workspaces. They will appear here to be reviewed.
         </StatePanel>
-      </section>
+      </Card>
     );
   }
 
   return (
-    <section className="portal-card sw-suggestions">
-      <PanelHeader title={`${openCount} suggestion${openCount === 1 ? "" : "s"} waiting for review`}>
+    <Card className="sw-suggestions">
+      <CardHead title={`${openCount} suggestion${openCount === 1 ? "" : "s"} waiting for review`}>
         Select a suggestion to see everything that was sent and any deal Radar already lists for that restaurant. Convert it to a
         draft if its source holds up, or reject it with a reason. Every decision is recorded in the audit log.
-      </PanelHeader>
+      </CardHead>
       <div className="sw-drafts-tools">
         <label className="portal-search">
           <Search aria-hidden="true" />
@@ -228,7 +229,7 @@ export default function SuggestionsTab() {
           )}
         </div>
       )}
-    </section>
+    </Card>
   );
 }
 

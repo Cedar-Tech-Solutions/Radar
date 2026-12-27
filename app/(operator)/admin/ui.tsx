@@ -66,19 +66,6 @@ export function StaffTime({ value, format = "dateTime", fallback = null }: { val
   return <time className="sw-time" dateTime={at.toISOString()} title={staffTimeFormat("exact").format(at)}>{staffTimeFormat(format).format(at)}</time>;
 }
 
-/** A section's heading inside a tab, with an optional line under it and controls on the right. */
-export function PanelHeader({ title, children, actions }: { title: string; children?: ReactNode; actions?: ReactNode }) {
-  return (
-    <header className="sw-panel-head">
-      <div>
-        <h2>{title}</h2>
-        {children && <p>{children}</p>}
-      </div>
-      {actions && <div className="sw-panel-actions">{actions}</div>}
-    </header>
-  );
-}
-
 // ── Geography ────────────────────────────────────────────────────────────────────────────────
 
 /** Where something is: any of these may be missing, and a missing one is never shown as a place. */

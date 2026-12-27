@@ -12,6 +12,7 @@ import { dateFormatLocale } from "../../verification";
 import type { DeliveryReason } from "../../delivery-history";
 import type { Billing } from "../../plan-resolution";
 import type { DiscountTerms } from "../../save-offers";
+import { EmptyState } from "../../templates/Card";
 
 export interface PublicDeal {
   id: string;
@@ -221,7 +222,7 @@ export function DealList({deals,empty,saveHint}:{deals:PublicDeal[];empty:string
 // The animated radar mark instead of a small static heart: an empty panel is the state most
 // users see first, and it was the single flattest thing on the page. `action` replaces the default
 // "Find deals" link when the next step is somewhere else.
-export function Empty({title,message,action}:{title:string;message:string;action?:React.ReactNode}) { const t = useTranslations("dashboard.overview"); return <div className="portal-empty"><span className="portal-empty-art"><RadarScan/></span><h3>{title}</h3><p>{message}</p>{action ?? <Link href="/">{t("findDeals")}</Link>}</div>; }
+export function Empty({title,message,action}:{title:string;message:string;action?:React.ReactNode}) { const t = useTranslations("dashboard.overview"); return <EmptyState art={<span className="portal-empty-art"><RadarScan/></span>} title={title} action={action ?? <Link href="/">{t("findDeals")}</Link>}>{message}</EmptyState>; }
 
 /** The always-present loading line inside a section that fetches its own data. */
 export function SectionLoading() { const t = useTranslations("dashboard"); return <div className="portal-loading-body dash-section-loading"><RadarScan/><p>{t("loadingSection")}</p></div>; }

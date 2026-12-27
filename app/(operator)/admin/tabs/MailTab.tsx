@@ -3,6 +3,7 @@ import { ShieldCheck } from "lucide-react";
 import { ListCount, ListToolbar, listCountLabel, Pager, pageRows, selectRows } from "../../ListScope";
 import { StaffTime, StatePanel } from "../ui";
 import { useListScope, useWorkspace } from "../workspace";
+import { Card, CardHead } from "../../../templates/Card";
 
 // Two lists for whoever runs the email pilot (manage_email):
 //
@@ -38,25 +39,12 @@ export default function MailTab() {
   const canSeeLaunchSignals = permissions.has("view_analytics");
   return (
     <>
-      <section className="portal-card waitlist-card">
-        <div className="portal-card-head mailing-head">
-          <div>
-            <span className="kicker">LAUNCH SIGNALS</span>
-            <h2>Pilot waitlist</h2>
-            <p>People who asked for deal-alert emails before the pilot had room for them. Accepting one emails them a link to confirm.</p>
-            <p>
-              {waitlist.length
-                ? `${waitlist.length} waiting · accept in the order they joined`
-                : "Nobody is waiting right now."}
-            </p>
-            {canSeeLaunchSignals && (
-              <p>
-                Addresses left on the homepage for launch news are counted in{" "}
-                <button type="button" className="sw-link" onClick={() => openTab("growth")}>Growth → Launch signals</button>.
-              </p>
-            )}
-          </div>
-          {waitlist.length > 0 && (
+      <Card className="waitlist-card">
+        <CardHead
+          className="mailing-head"
+          kicker="LAUNCH SIGNALS"
+          title="Pilot waitlist"
+          actions={waitlist.length > 0 && (
             <button
               className="primary"
               disabled={!canAcceptWaitlist || busy === "accept_waitlist-next"}
@@ -66,7 +54,20 @@ export default function MailTab() {
               {busy === "accept_waitlist-next" ? "Accepting…" : "Accept next in line"}
             </button>
           )}
-        </div>
+        >
+          People who asked for deal-alert emails before the pilot had room for them. Accepting one emails them a link to confirm.
+          <br />
+          {waitlist.length
+            ? `${waitlist.length} waiting · accept in the order they joined`
+            : "Nobody is waiting right now."}
+          {canSeeLaunchSignals && (
+            <>
+              <br />
+              Addresses left on the homepage for launch news are counted in{" "}
+              <button type="button" className="sw-link" onClick={() => openTab("growth")}>Growth → Launch signals</button>.
+            </>
+          )}
+        </CardHead>
         {waitlist.length > 0 && !deliveryReady && (
           <div className="launch-note waitlist-blocked" role="status">
             <ShieldCheck />
@@ -109,18 +110,10 @@ export default function MailTab() {
             People who ask to join the deal-alert pilot appear here in the order they joined.
           </StatePanel>
         )}
-      </section>
-      <section className="portal-card">
-        <div className="portal-card-head mailing-head">
-          <div>
-            <span className="kicker">CONSENTED AUDIENCE</span>
-            <h2>Controlled-pilot subscribers</h2>
-            <p>
-              {navCounts.subscribed}{" "}
-              active of {data.users.length} registered users
-            </p>
-          </div>
-        </div>
+      </Card>
+      <Card>
+        <CardHead className="mailing-head" kicker="CONSENTED AUDIENCE" title="Controlled-pilot subscribers">{navCounts.subscribed}{" "}
+              active of {data.users.length} registered users</CardHead>
         <ListToolbar query={listQueryFor("mail")} onQuery={setListQueryFor("mail")} placeholder="Search by name, email, or area" label="Search subscribers" />
         <ListCount>{listCountLabel(mailingList, allUsers.length, "subscriber", true)}</ListCount>
         <div className="mailing-list">
@@ -190,7 +183,7 @@ export default function MailTab() {
             </p>
           </div>
         </div>
-      </section>
+      </Card>
     </>
   );
 }

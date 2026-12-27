@@ -5,6 +5,7 @@ import { BookOpen, Pencil, Wine } from "lucide-react";
 import type { DrinkRuleAlert } from "../../drink-rules";
 import { usePagedRows, useWorkspace } from "./workspace";
 import { Pager } from "../ListScope";
+import { Card, CardHead } from "../../templates/Card";
 
 /** The Staff Handbook's Drink Rules section. Staff have no repository access, so never a docs/ file. */
 export const DRINK_RULES_HANDBOOK = "/admin/help#drink-rules";
@@ -30,24 +31,22 @@ export default function DrinkRuleAlerts({ alerts, onOpen }: { alerts: DrinkRuleA
   }
   const blocking = alerts.filter((alert) => alert.issues.some((issue) => issue.severity === "block")).length;
   return (
-    <section className="portal-card quality-actions drink-rule-alerts" aria-labelledby="drink-rule-alerts-title">
-      <div className="portal-card-head">
-        <div>
-          <span className="kicker">DRINK RULES</span>
-          <h2 id="drink-rule-alerts-title">Live drink deals to fix</h2>
-          <p>
-            Provinces and states set rules on how drink prices may be advertised, such as a minimum price per
-            drink or no &ldquo;happy hour&rdquo; wording at all. <b>Must change</b>: the deal breaks a rule where
-            it runs, so fix the wording, or pause the deal if the offer itself isn&rsquo;t allowed.{" "}
-            <b>Check</b>: it may break one; read it against the rule and fix it if it does. A deal leaves this
-            list once it is fixed or retired.
-          </p>
-          <a className="sw-link" href={DRINK_RULES_HANDBOOK} onClick={openHandbook}>
-            <BookOpen aria-hidden="true" size={14} /> Read the Drink Rules in the Staff Handbook
-          </a>
-        </div>
-        <span className="status"><Wine aria-hidden="true" /> {blocking ? `${blocking} must change` : `${alerts.length} to check`}</span>
-      </div>
+    <Card className="quality-actions drink-rule-alerts" aria-labelledby="drink-rule-alerts-title">
+      <CardHead
+        kicker="DRINK RULES"
+        title="Live drink deals to fix"
+        titleId="drink-rule-alerts-title"
+        actions={<span className="status"><Wine aria-hidden="true" /> {blocking ? `${blocking} must change` : `${alerts.length} to check`}</span>}
+      >
+        Provinces and states set rules on how drink prices may be advertised, such as a minimum price per
+        drink or no &ldquo;happy hour&rdquo; wording at all. <b>Must change</b>: the deal breaks a rule where
+        it runs, so fix the wording, or pause the deal if the offer itself isn&rsquo;t allowed.{" "}
+        <b>Check</b>: it may break one; read it against the rule and fix it if it does. A deal leaves this
+        list once it is fixed or retired.{" "}
+        <a className="sw-link" href={DRINK_RULES_HANDBOOK} onClick={openHandbook}>
+          <BookOpen aria-hidden="true" size={14} /> Read the Drink Rules in the Staff Handbook
+        </a>
+      </CardHead>
       <div className="quality-list review-list">
         {paged.rows.map((alert) => {
           const label = `${alert.restaurant}, ${alert.title}`;
@@ -75,6 +74,6 @@ export default function DrinkRuleAlerts({ alerts, onOpen }: { alerts: DrinkRuleA
         })}
       </div>
       <Pager paged={paged} noun="deal" onPage={setPage} />
-    </section>
+    </Card>
   );
 }

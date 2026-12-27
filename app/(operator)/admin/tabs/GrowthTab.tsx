@@ -18,8 +18,9 @@ import {
 import TrendChart from "../../TrendChart";
 import { ListToolbar, Pager, selectRows } from "../../ListScope";
 import { percent } from "../format";
-import { EMPTY_GEO, GeoFilter, geoIsSet, geoQuery, matchesGeo, PanelHeader, StatePanel, type GeoFilterValue } from "../ui";
+import { EMPTY_GEO, GeoFilter, geoIsSet, geoQuery, matchesGeo, StatePanel, type GeoFilterValue } from "../ui";
 import { usePagedRows, useTabState, useWorkspace } from "../workspace";
+import { Card, CardHead } from "../../../templates/Card";
 
 // HOW PEOPLE USE RADAR, for view_analytics.
 //
@@ -228,8 +229,8 @@ function RangedSection({ title, part, what, children }: {
 }) {
   if (part.data) return <>{children(part.data)}</>;
   return (
-    <section className="portal-card">
-      <PanelHeader title={title} />
+    <Card>
+      <CardHead title={title} />
       {part.error ? (
         <StatePanel kind="error" title={`The ${what} could not be loaded`} action={<button type="button" onClick={part.retry}>Try again</button>}>
           {part.error}
@@ -237,16 +238,16 @@ function RangedSection({ title, part, what, children }: {
       ) : (
         <StatePanel kind="loading" title={`Loading ${what}…`} />
       )}
-    </section>
+    </Card>
   );
 }
 
 function SubscriptionsPanel({ users }: { users: NonNullable<ReturnType<typeof useWorkspace>["data"]["growth"]>["users"] }) {
   return (
-    <section className="portal-card">
-      <PanelHeader title="Subscriptions">
+    <Card>
+      <CardHead title="Subscriptions">
         Every account, counted on the server rather than from the loaded list. <b>Paying</b> is a live paid subscription. <b>Not paying</b> is Pro with nobody paying for it, such as a comped account. Payment failed and canceled are each account&apos;s last known billing status. All-time, so the date range does not apply.
-      </PanelHeader>
+      </CardHead>
       <div className="quality-grid">
         {[
           ["Total users", users.total],
@@ -266,7 +267,7 @@ function SubscriptionsPanel({ users }: { users: NonNullable<ReturnType<typeof us
           <span>Paying for Pro</span>
         </article>
       </div>
-    </section>
+    </Card>
   );
 }
 
@@ -279,10 +280,10 @@ function EngagementPanel({ overview, allTime }: { overview: GrowthOverview; allT
     ["Searches", trends.searches, totals.searches, totals.searches_prev],
   ];
   return (
-    <section className="portal-card">
-      <PanelHeader title="Engagement">
+    <Card>
+      <CardHead title="Engagement">
         What people did on Radar in the last {range} days, each beside the {range} days before it. An <b>offer opened</b> is someone leaving for the restaurant&apos;s own page — the closest thing recorded to intent to claim the deal.
-      </PanelHeader>
+      </CardHead>
       <div className="trend-charts">
         {cards.map(([label, rows, current, previous]) => (
           <div key={label} className="sw-growth-trend">
@@ -299,7 +300,7 @@ function EngagementPanel({ overview, allTime }: { overview: GrowthOverview; allT
           <article><b>{percent(totals.offers, totals.views)}</b><span>Click-through, last {range} days</span></article>
         </div>
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -307,10 +308,10 @@ function MostSavedPanel({ overview }: { overview: GrowthOverview }) {
   const { mostSaved, range } = overview;
   const [paged, setPage] = usePagedRows("growth.mostSaved", mostSaved, String(range));
   return (
-    <section className="portal-card">
-      <PanelHeader title="Most-saved deals">
+    <Card>
+      <CardHead title="Most-saved deals">
         Ranked by saves in the last {range} days, then all-time. Each row says where the deal is, whether it is still public, and how its saves moved against the {range} days before. Open one to see it in Deal inventory.
-      </PanelHeader>
+      </CardHead>
       {!mostSaved.length ? (
         <StatePanel kind="empty" title="No saved deals yet">Deals people save from the site and app are ranked here as soon as the first one is saved.</StatePanel>
       ) : (
@@ -339,7 +340,7 @@ function MostSavedPanel({ overview }: { overview: GrowthOverview }) {
           <NotLiveNote rows={paged.rows} noun="saves" />
         </>
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -349,10 +350,10 @@ function DealPerformancePanel({ overview }: { overview: GrowthOverview }) {
   const selection = selectRows(deals, (row) => `${row.title} ${row.restaurant} ${row.city || ""}`, { query, showAll: true });
   const [paged, setPage] = usePagedRows("growth.deals", selection.matched, `${range}|${query.trim()}`);
   return (
-    <section className="portal-card">
-      <PanelHeader title="Deal performance">
+    <Card>
+      <CardHead title="Deal performance">
         A <b>view</b> is a deal page opened; an <b>offer</b> is someone leaving Radar for the restaurant&apos;s own page. Counted apart because together they are a click-through rate. Ranked by views in the last {range} days; search to find any deal opened in the period.
-      </PanelHeader>
+      </CardHead>
       <div className="quality-grid">
         <article><b>{totals.views}</b><span>Deal views</span></article>
         <article><b>{totals.offers}</b><span>Offers opened</span></article>
@@ -392,7 +393,7 @@ function DealPerformancePanel({ overview }: { overview: GrowthOverview }) {
           <NotLiveNote rows={paged.rows} noun="views" />
         </>
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -439,10 +440,10 @@ function QuietPanel({ overview }: { overview: GrowthOverview }) {
   const filtered = geoIsSet(geo) || Boolean(status) || Boolean(age);
   const [paged, setPage] = usePagedRows("growth.quiet", rows, `${range}|${geoQuery(geo)}|${status}|${age}`);
   return (
-    <section className="portal-card">
-      <PanelHeader title="Quiet inventory">
+    <Card>
+      <CardHead title="Quiet inventory">
         Live deals nobody opened in the last {range} days, oldest first. Each is catalog space earning nothing: either it is not surfacing in search, or it is not worth surfacing. One that has been up for months says more than one added yesterday.
-      </PanelHeader>
+      </CardHead>
       {!quiet.length ? (
         <StatePanel kind="empty" title={`Every live deal was opened in the last ${range} days`}>Nothing published is sitting unseen.</StatePanel>
       ) : (
@@ -492,7 +493,7 @@ function QuietPanel({ overview }: { overview: GrowthOverview }) {
           <Pager paged={paged} noun="quiet deal" onPage={setPage} />
         </>
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -532,10 +533,10 @@ function VisitsPanel({ overview }: { overview: GrowthOverview }) {
   const [countryPage, setCountryPage] = usePagedRows("growth.countries", countries, `${range}|${kinds.join()}`, 10);
   const toggle = (kind: string) => setKinds((current) => (current.includes(kind) ? current.filter((k) => k !== kind) : [...current, kind]));
   return (
-    <section className="portal-card">
-      <PanelHeader title="Visits">
+    <Card>
+      <CardHead title="Visits">
         Public pages opened in the last {range} days, counted without a cookie and without recording who. Readers who ask not to be tracked and automated browsers are left out, so read these as a floor. The home page and other non-content pages are left out by default; tick them to include them.
-      </PanelHeader>
+      </CardHead>
       <fieldset className="sw-growth-kinds">
         <legend>Pages counted</legend>
         {PAGE_KINDS.map(({ kind, label }) => (
@@ -591,7 +592,7 @@ function VisitsPanel({ overview }: { overview: GrowthOverview }) {
           </div>
         </>
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -609,10 +610,10 @@ function SearchDemand({ range }: { range: Range }) {
   const flagged = (search?.terms || []).filter((row) => row.signals.length && !row.verdict).length;
   const [paged, setPage] = usePagedRows("growth.searchTerms", terms, `${range}|${market}|${zeroOnly}|${hideConfirmed}`);
   return (
-    <section className="portal-card">
-      <PanelHeader title="Search demand">
+    <Card>
+      <CardHead title="Search demand">
         What people typed into the search box in the last {range} days, and whether Radar could answer. <b>Unanswered searches are the sourcing list</b>: each is somebody asking for food the catalog does not carry yet. Terms that look like probing or spam are marked <i>Possible abuse — not confirmed</i> until someone reviews them.
-      </PanelHeader>
+      </CardHead>
       <div className="sw-growth-filters">
         <label>
           <span>Market</span>
@@ -666,7 +667,7 @@ function SearchDemand({ range }: { range: Range }) {
           )}
         </>
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -774,13 +775,13 @@ function LaunchSignalsPanel({ overview }: { overview: GrowthOverview }) {
   const empty = !leads.sources.length && !leads.pilotWaitlist;
   const [areaPage, setAreaPage] = usePagedRows("growth.leadAreas", leads.areas, String(range));
   return (
-    <section className="portal-card">
-      <PanelHeader
+    <Card>
+      <CardHead
         title="Launch signals"
         actions={canManageEmail ? <button type="button" className="tool-button" onClick={() => openTab("mail")}><Mail aria-hidden="true" /> Mailing list</button> : undefined}
       >
         Who is asking to hear from Radar before they have an account, counted by what they asked for. These are the home page&apos;s email forms; the people themselves, and the deal-alert pilot waitlist, are managed on the Mailing list tab. <b>Confirmed</b> means they followed the link in the confirmation email; nothing is sent to anyone before that.
-      </PanelHeader>
+      </CardHead>
       {empty ? (
         <StatePanel kind="empty" title="Nobody has signed up through the home page forms yet">
           The app waitlist and the &ldquo;keep me posted&rdquo; form on the home page both land here once someone uses them.
@@ -830,7 +831,7 @@ function LaunchSignalsPanel({ overview }: { overview: GrowthOverview }) {
           )}
         </>
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -843,10 +844,10 @@ function LeaderboardPanel({ cities, restaurants }: {
   const [cityPage, setCityPage] = usePagedRows("growth.topCities", cities, "", 10);
   const [restaurantPage, setRestaurantPage] = usePagedRows("growth.topRestaurants", restaurants, "", 10);
   return (
-    <section className="portal-card">
-      <PanelHeader title="Top cities & restaurants">
+    <Card>
+      <CardHead title="Top cities & restaurants">
         By live deal count, all-time. Open a city or a restaurant to see its deals in Deal inventory. Brand-wide and national offers, and deals with no city recorded, are counted together and never as a city.
-      </PanelHeader>
+      </CardHead>
       <div className="leaderboard-columns">
         <div>
           <div className="audit-list">
@@ -889,6 +890,6 @@ function LeaderboardPanel({ cities, restaurants }: {
           <Pager paged={restaurantPage} noun="restaurant" onPage={setRestaurantPage} />
         </div>
       </div>
-    </section>
+    </Card>
   );
 }
