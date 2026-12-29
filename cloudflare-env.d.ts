@@ -102,5 +102,7 @@ declare namespace Cloudflare {
 
     /** build. "1" while scripts/prerender-deals.mjs renders deal pages. */
     RADAR_PRERENDER?: string;
+    /** build. Where that script takes the lists it writes into the deploy (app/deploy-lists.ts). */
+    BAKE_LIST?: (name: string, value: unknown, key?: string) => void;
   }
 }

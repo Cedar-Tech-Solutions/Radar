@@ -145,7 +145,7 @@ export default function DeveloperTab() {
                 label="Export deals from"
                 value={place}
                 onChange={setPlace}
-                places={data.deals.map((deal) => ({ country: deal.location_country, region: deal.location_region, city: deal.city }))}
+                places={data.dealNames.map((deal) => ({ country: deal.location_country, region: deal.location_region, city: deal.city }))}
               />
             </div>
             <ul className="sw-dev-exports">

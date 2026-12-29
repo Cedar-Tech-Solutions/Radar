@@ -76,7 +76,7 @@ export function reviewItemReason(item: ReviewQueueItem, now: number): string {
 
 export default function OverviewTab() {
   const {
-    data, now, busy, action, openTab, openEditor, setInventoryQuery, permissions, canCreateDeals, canVerifyDeals,
+    data, now, busy, action, openTab, openEditor, findDeal, setNotice, permissions, canCreateDeals, canVerifyDeals,
   } = useWorkspace();
   const canWorkDeals = ["create_deals", "publish_deals", "verify_deals"].some((permission) => permissions.has(permission));
   const canViewAnalytics = permissions.has("view_analytics");
@@ -97,16 +97,17 @@ export default function OverviewTab() {
   const reviewTotal = reviewCounts.live_unchecked + reviewCounts.live_stale + reviewCounts.draft;
 
   /**
-   * Opens a deal from any list on this page. The deep link (/admin/deals?deal=<id>) is what the
-   * Deal inventory reads, and survives a reload or a copied URL. A deal already in the 500 loaded
-   * rows opens in the editor straight away; past them, the inventory search, which asks the full
-   * table, is pointed at it.
+   * Opens a deal from any list on this page, in the editor over the Deal inventory. The deep link
+   * (/admin/deals?deal=<id>) is what the inventory reads, and survives a reload or a copied URL.
    */
-  function openDeal(id: string, title: string) {
+  async function openDeal(id: string, title: string) {
     openTab("deals", `?deal=${encodeURIComponent(id)}`);
-    const loaded = data?.deals.find((deal) => deal.id === id);
-    if (loaded) openEditor(loaded);
-    else setInventoryQuery(title);
+    try {
+      const deal = await findDeal(id);
+      if (deal) openEditor(deal);
+    } catch {
+      setNotice(`${title} could not be loaded for editing. Please try again.`);
+    }
   }
 
   // The shell renders its own loading state until the workspace arrives, so a payload without the

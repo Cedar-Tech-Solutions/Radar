@@ -72,7 +72,7 @@ export default function SponsorshipsTab() {
   const sponsorships = data.sponsorships || [];
   const { pageFor, setPageFor } = useListScope();
   const sponsorshipPage = pageRows(sponsorships, pageFor("sponsorships"));
-  const deals = data.deals;
+  const deals = data.dealNames;
   const dealById = useMemo(() => new Map(deals.map((deal) => [deal.id, deal])), [deals]);
   // Matches restaurant/title/city against the search box — the deal catalog (100+ live deals) is
   // too long to scan as a flat, unfiltered <select>. The already-chosen deal is kept in the list

@@ -87,17 +87,22 @@ test("the hero's figures round down, so they stay true as deals come and go", ()
   assert.deepEqual(roundedDown(0), { value: 0, plus: false });
 });
 
-test("the city guides come with it, and the pair is read once per ten minutes", async () => {
-  const first = await homeListings(harness.env.DB, 1_000);
+test("the city guides come with it, and all of it is one list of the deploy's", async () => {
+  const lists = new Map();
+  const first = await homeListings({ DB: harness.env.DB, BAKE_LIST: (name, list) => lists.set(name, list) }, NOW);
   assert.ok(first.guides.some((city) => city.slug === "ottawa-on"), "Ottawa has enough restaurants for a guide");
-  assert.equal(await homeListings(harness.env.DB, 1_000 + 60_000), first, "held within ten minutes");
-  assert.notEqual(await homeListings(harness.env.DB, 1_000 + 11 * 60_000), first, "read again after");
+  assert.deepEqual([...lists], [["home", first]], "the prerender is handed what the page was made from");
+  const baked = {
+    DB: { prepare: () => { throw new Error("D1 was read"); } },
+    ASSETS: { fetch: async (request) => (new URL(request.url).pathname === "/__baked/lists/home.json" ? Response.json(first) : new Response("", { status: 404 })) },
+  };
+  assert.deepEqual(await homeListings(baked, NOW), first, "a live render shows the baked page's own figures");
 });
 
 test("the home page renders the list as links and degrades to nothing without a database", () => {
   const page = readFileSync(new URL("../app/[locale]/page.tsx", import.meta.url), "utf8");
   assert.match(page, /await import\("cloudflare:workers"\)/, "imported lazily, so the page still renders in plain Node");
-  assert.match(page, /if \(!db\) return null;/);
+  assert.match(page, /if \(!\(env as unknown as \{ DB\?: D1Database \}\)\.DB\) return null;/);
   assert.match(page, /console\.error\("home page listings failed"/, "a failed read is logged, not swallowed");
   assert.match(page, /heroStats=\{listings \? <HomeStats listings=\{listings\} locale=\{locale\} \/> : null\}/, "the hero is handed the catalogue's figures");
   const stats = readFileSync(new URL("../app/HomeStats.tsx", import.meta.url), "utf8");

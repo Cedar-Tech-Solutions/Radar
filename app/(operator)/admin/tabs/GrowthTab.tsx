@@ -192,6 +192,7 @@ export default function GrowthTab() {
             {option} days
           </button>
         ))}
+        <small className="review-note">Counted again every 15 minutes.</small>
       </div>
 
       {growth && <SubscriptionsPanel users={growth.users} />}

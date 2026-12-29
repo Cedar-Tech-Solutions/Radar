@@ -41,7 +41,7 @@ const STATUS_FILTERS = [
 type Decision = { id: number; kind: "resolve" | "reopen" };
 
 export default function FeedbackTab() {
-  const { data, busy, action, navCounts, canModerateFeedback, canReopenReports, openTab } = useWorkspace();
+  const { data, busy, action, canModerateFeedback, canReopenReports, openTab } = useWorkspace();
   const { listQueryFor, setListQueryFor, pageFor, setPageFor } = useListScope();
   const [typeFilter, setTypeFilter] = useTabState<string>("feedback.type", "");
   const [statusFilter, setStatusFilter] = useTabState<string>("feedback.status", "active");
@@ -190,7 +190,7 @@ export default function FeedbackTab() {
 
   return (
     <Card className="sw-feedback">
-      <CardHead title="Product feedback" actions={<span className="status on">{navCounts.openFeedback} need action</span>}>
+      <CardHead title="Product feedback" actions={<span className="status on">{data.badges.feedback} need action</span>}>
         Notes people send with the Send feedback button on the site. Problems with Radar today are tester feedback; ideas for what it should do next are product feedback.
       </CardHead>
       <ListToolbar query={query} onQuery={setListQueryFor("feedback")} placeholder="Search by message, area, sender or deal" label="Search feedback">

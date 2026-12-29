@@ -107,17 +107,12 @@ export default function DealEditor({ initial, onClose }: { initial: Partial<Admi
         expires_at: expiresAt,
       },
     });
-    if (!result) return null;
-    const savedId = editor?.id || result.id;
-    return result.data?.deals.find((row) => row.id === savedId) || null;
+    return result ? result.deal : null;
   }
   async function verifyLocationInEditor(locationId: string) {
     if (!editor?.id) return;
     const result = await action({ action: "verify", id: editor.id, locationId });
-    if (result) {
-      const updated = result.data?.deals.find((row) => row.id === editor.id);
-      if (updated) setEditor(updated);
-    }
+    if (result && result.deal) setEditor(result.deal);
   }
   // One click has to leave the deal publishable, which means the verification event and every
   // offer location's eligibility, not one of the two — a multi-location deal used to need a
@@ -126,10 +121,7 @@ export default function DealEditor({ initial, onClose }: { initial: Partial<Admi
   async function verifyInEditor() {
     if (!editor?.id) return;
     const result = await action({ action: "verify", id: editor.id, allLocations: true });
-    if (result) {
-      const updated = result.data?.deals.find((row) => row.id === editor.id);
-      if (updated) setEditor(updated);
-    }
+    if (result && result.deal) setEditor(result.deal);
   }
   function jumpToField(field: string) {
     const step = FIELD_STEP[field] ?? 0;

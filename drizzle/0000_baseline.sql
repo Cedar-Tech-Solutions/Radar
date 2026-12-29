@@ -606,6 +606,12 @@ CREATE TABLE `search_term_flags` (
   `created_at` text DEFAULT CURRENT_TIMESTAMP NOT NULL,
   `updated_at` text DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
+CREATE TABLE catalog_changes (
+  entity_type text NOT NULL,
+  entity_id text NOT NULL,
+  seq integer NOT NULL,
+  PRIMARY KEY (entity_type, entity_id)
+) WITHOUT ROWID;
 CREATE INDEX `idx_suggestions_status_created` ON `suggestions` (`status`,`created_at`);
 CREATE INDEX `idx_deals_postal_active` ON `deals` (`postal_prefix`,`active`);
 CREATE UNIQUE INDEX `users_email_unique` ON `users` (`email`);
@@ -723,6 +729,11 @@ CREATE INDEX `idx_suggestions_user_created` ON `suggestions` (`user_id`,`created
 CREATE INDEX `idx_reports_user_created` ON `reports` (`user_id`,`created_at`);
 CREATE INDEX idx_locations_geo ON restaurant_locations(latitude, longitude);
 CREATE INDEX idx_users_pending_deletion ON users(deletion_requested_at) WHERE deletion_requested_at IS NOT NULL;
+CREATE INDEX idx_catalog_changes_seq ON catalog_changes (seq);
+CREATE INDEX idx_deals_inventory ON deals (sponsored DESC, city, restaurant, id) WHERE deleted_at IS NULL;
+CREATE INDEX idx_email_consents_waitlisted ON email_consents (created_at, id) WHERE status = 'waitlisted';
+CREATE INDEX idx_staff_reminders_open ON staff_reminders (kind <> 'expiring', kind <> 'recheck', iif(kind = 'new_draft', created_at, basis), id) WHERE status = 'open';
+CREATE INDEX idx_deals_city ON deals (city, status);
 CREATE TRIGGER `trg_deals_updated_at_insert` AFTER INSERT ON `deals` WHEN NEW.`updated_at`='1970-01-01 00:00:00' BEGIN UPDATE `deals` SET `updated_at`=CURRENT_TIMESTAMP WHERE `id`=NEW.`id`; END;
 CREATE TRIGGER `trg_suggestions_updated_at_insert` AFTER INSERT ON `suggestions` WHEN NEW.`updated_at`='1970-01-01 00:00:00' BEGIN UPDATE `suggestions` SET `updated_at`=CURRENT_TIMESTAMP WHERE `id`=NEW.`id`; END;
 CREATE TRIGGER trg_deals_deleted AFTER DELETE ON deals
@@ -894,62 +905,251 @@ WHEN NEW.created_at IS NULL
 BEGIN
   UPDATE deals SET created_at = CURRENT_TIMESTAMP WHERE id = NEW.id;
 END;
+CREATE TRIGGER trg_catalog_deals_inserted AFTER INSERT ON deals
+WHEN NEW.status = 'live'
+BEGIN
+  INSERT INTO catalog_changes(entity_type, entity_id, seq)
+  VALUES ('deal', NEW.id, (SELECT COALESCE(MAX(seq), 0) + 1 FROM catalog_changes))
+  ON CONFLICT(entity_type, entity_id) DO UPDATE SET seq = excluded.seq;
+END;
+CREATE TRIGGER trg_catalog_deals_updated AFTER UPDATE ON deals
+WHEN OLD.status = 'live' OR NEW.status = 'live'
+BEGIN
+  INSERT INTO catalog_changes(entity_type, entity_id, seq)
+  VALUES ('deal', NEW.id, (SELECT COALESCE(MAX(seq), 0) + 1 FROM catalog_changes))
+  ON CONFLICT(entity_type, entity_id) DO UPDATE SET seq = excluded.seq;
+END;
+CREATE TRIGGER trg_catalog_deals_deleted AFTER DELETE ON deals
+WHEN OLD.status = 'live'
+BEGIN
+  INSERT INTO catalog_changes(entity_type, entity_id, seq)
+  VALUES ('deal', OLD.id, (SELECT COALESCE(MAX(seq), 0) + 1 FROM catalog_changes))
+  ON CONFLICT(entity_type, entity_id) DO UPDATE SET seq = excluded.seq;
+END;
+CREATE TRIGGER trg_catalog_deal_locations_inserted AFTER INSERT ON deal_locations
+BEGIN
+  INSERT INTO catalog_changes(entity_type, entity_id, seq)
+  SELECT 'deal', d.id, (SELECT COALESCE(MAX(seq), 0) + 1 FROM catalog_changes)
+    FROM deals d WHERE d.id = NEW.deal_id AND d.status = 'live'
+  ON CONFLICT(entity_type, entity_id) DO UPDATE SET seq = excluded.seq;
+END;
+CREATE TRIGGER trg_catalog_deal_locations_updated AFTER UPDATE ON deal_locations
+BEGIN
+  INSERT INTO catalog_changes(entity_type, entity_id, seq)
+  SELECT 'deal', d.id, (SELECT COALESCE(MAX(seq), 0) + 1 FROM catalog_changes)
+    FROM deals d WHERE d.id IN (OLD.deal_id, NEW.deal_id) AND d.status = 'live'
+  ON CONFLICT(entity_type, entity_id) DO UPDATE SET seq = excluded.seq;
+END;
+CREATE TRIGGER trg_catalog_deal_locations_deleted AFTER DELETE ON deal_locations
+BEGIN
+  INSERT INTO catalog_changes(entity_type, entity_id, seq)
+  SELECT 'deal', d.id, (SELECT COALESCE(MAX(seq), 0) + 1 FROM catalog_changes)
+    FROM deals d WHERE d.id = OLD.deal_id AND d.status = 'live'
+  ON CONFLICT(entity_type, entity_id) DO UPDATE SET seq = excluded.seq;
+END;
+CREATE TRIGGER trg_catalog_deal_schedules_inserted AFTER INSERT ON deal_schedules
+BEGIN
+  INSERT INTO catalog_changes(entity_type, entity_id, seq)
+  SELECT 'deal', d.id, (SELECT COALESCE(MAX(seq), 0) + 1 FROM catalog_changes)
+    FROM deals d WHERE d.id = NEW.deal_id AND d.status = 'live'
+  ON CONFLICT(entity_type, entity_id) DO UPDATE SET seq = excluded.seq;
+END;
+CREATE TRIGGER trg_catalog_deal_schedules_updated AFTER UPDATE ON deal_schedules
+BEGIN
+  INSERT INTO catalog_changes(entity_type, entity_id, seq)
+  SELECT 'deal', d.id, (SELECT COALESCE(MAX(seq), 0) + 1 FROM catalog_changes)
+    FROM deals d WHERE d.id IN (OLD.deal_id, NEW.deal_id) AND d.status = 'live'
+  ON CONFLICT(entity_type, entity_id) DO UPDATE SET seq = excluded.seq;
+END;
+CREATE TRIGGER trg_catalog_deal_schedules_deleted AFTER DELETE ON deal_schedules
+BEGIN
+  INSERT INTO catalog_changes(entity_type, entity_id, seq)
+  SELECT 'deal', d.id, (SELECT COALESCE(MAX(seq), 0) + 1 FROM catalog_changes)
+    FROM deals d WHERE d.id = OLD.deal_id AND d.status = 'live'
+  ON CONFLICT(entity_type, entity_id) DO UPDATE SET seq = excluded.seq;
+END;
+CREATE TRIGGER trg_catalog_deal_translations_inserted AFTER INSERT ON deal_translations
+BEGIN
+  INSERT INTO catalog_changes(entity_type, entity_id, seq)
+  SELECT 'deal', d.id, (SELECT COALESCE(MAX(seq), 0) + 1 FROM catalog_changes)
+    FROM deals d WHERE d.id = NEW.deal_id AND d.status = 'live'
+  ON CONFLICT(entity_type, entity_id) DO UPDATE SET seq = excluded.seq;
+END;
+CREATE TRIGGER trg_catalog_deal_translations_updated AFTER UPDATE ON deal_translations
+BEGIN
+  INSERT INTO catalog_changes(entity_type, entity_id, seq)
+  SELECT 'deal', d.id, (SELECT COALESCE(MAX(seq), 0) + 1 FROM catalog_changes)
+    FROM deals d WHERE d.id IN (OLD.deal_id, NEW.deal_id) AND d.status = 'live'
+  ON CONFLICT(entity_type, entity_id) DO UPDATE SET seq = excluded.seq;
+END;
+CREATE TRIGGER trg_catalog_deal_translations_deleted AFTER DELETE ON deal_translations
+BEGIN
+  INSERT INTO catalog_changes(entity_type, entity_id, seq)
+  SELECT 'deal', d.id, (SELECT COALESCE(MAX(seq), 0) + 1 FROM catalog_changes)
+    FROM deals d WHERE d.id = OLD.deal_id AND d.status = 'live'
+  ON CONFLICT(entity_type, entity_id) DO UPDATE SET seq = excluded.seq;
+END;
+CREATE TRIGGER trg_catalog_reports_inserted AFTER INSERT ON reports
+BEGIN
+  INSERT INTO catalog_changes(entity_type, entity_id, seq)
+  SELECT 'deal', d.id, (SELECT COALESCE(MAX(seq), 0) + 1 FROM catalog_changes)
+    FROM deals d WHERE d.id = NEW.deal_id AND d.status = 'live'
+  ON CONFLICT(entity_type, entity_id) DO UPDATE SET seq = excluded.seq;
+END;
+CREATE TRIGGER trg_catalog_reports_updated AFTER UPDATE OF deal_id, category, status ON reports
+BEGIN
+  INSERT INTO catalog_changes(entity_type, entity_id, seq)
+  SELECT 'deal', d.id, (SELECT COALESCE(MAX(seq), 0) + 1 FROM catalog_changes)
+    FROM deals d WHERE d.id IN (OLD.deal_id, NEW.deal_id) AND d.status = 'live'
+  ON CONFLICT(entity_type, entity_id) DO UPDATE SET seq = excluded.seq;
+END;
+CREATE TRIGGER trg_catalog_reports_deleted AFTER DELETE ON reports
+BEGIN
+  INSERT INTO catalog_changes(entity_type, entity_id, seq)
+  SELECT 'deal', d.id, (SELECT COALESCE(MAX(seq), 0) + 1 FROM catalog_changes)
+    FROM deals d WHERE d.id = OLD.deal_id AND d.status = 'live'
+  ON CONFLICT(entity_type, entity_id) DO UPDATE SET seq = excluded.seq;
+END;
+CREATE TRIGGER trg_catalog_restaurants_inserted AFTER INSERT ON restaurants
+BEGIN
+  INSERT INTO catalog_changes(entity_type, entity_id, seq)
+  SELECT 'restaurant', r.id, (SELECT COALESCE(MAX(seq), 0) + 1 FROM catalog_changes)
+    FROM restaurants r WHERE r.id = NEW.id
+     AND EXISTS (SELECT 1 FROM deals d WHERE d.restaurant_id = r.id AND d.status = 'live')
+  ON CONFLICT(entity_type, entity_id) DO UPDATE SET seq = excluded.seq;
+END;
+CREATE TRIGGER trg_catalog_restaurants_updated AFTER UPDATE ON restaurants
+BEGIN
+  INSERT INTO catalog_changes(entity_type, entity_id, seq)
+  SELECT 'restaurant', r.id, (SELECT COALESCE(MAX(seq), 0) + 1 FROM catalog_changes)
+    FROM restaurants r WHERE r.id = NEW.id
+     AND EXISTS (SELECT 1 FROM deals d WHERE d.restaurant_id = r.id AND d.status = 'live')
+  ON CONFLICT(entity_type, entity_id) DO UPDATE SET seq = excluded.seq;
+END;
+CREATE TRIGGER trg_catalog_restaurants_deleted AFTER DELETE ON restaurants
+WHEN EXISTS (SELECT 1 FROM deals d WHERE d.restaurant_id = OLD.id AND d.status = 'live')
+BEGIN
+  INSERT INTO catalog_changes(entity_type, entity_id, seq)
+  VALUES ('restaurant', OLD.id, (SELECT COALESCE(MAX(seq), 0) + 1 FROM catalog_changes))
+  ON CONFLICT(entity_type, entity_id) DO UPDATE SET seq = excluded.seq;
+END;
+CREATE TRIGGER trg_catalog_restaurant_locations_inserted AFTER INSERT ON restaurant_locations
+BEGIN
+  INSERT INTO catalog_changes(entity_type, entity_id, seq)
+  SELECT 'restaurant', r.id, (SELECT COALESCE(MAX(seq), 0) + 1 FROM catalog_changes)
+    FROM restaurants r WHERE r.id = NEW.restaurant_id
+     AND EXISTS (SELECT 1 FROM deals d WHERE d.restaurant_id = r.id AND d.status = 'live' AND d.location_scope IS NOT 'national')
+  ON CONFLICT(entity_type, entity_id) DO UPDATE SET seq = excluded.seq;
+END;
+CREATE TRIGGER trg_catalog_restaurant_locations_updated AFTER UPDATE OF restaurant_id, address, city, region, country, postal_prefix, latitude, longitude,
+    timezone, neighborhood, official_url, geo_precision, status ON restaurant_locations
+BEGIN
+  INSERT INTO catalog_changes(entity_type, entity_id, seq)
+  SELECT 'restaurant', r.id, (SELECT COALESCE(MAX(seq), 0) + 1 FROM catalog_changes)
+    FROM restaurants r WHERE r.id IN (OLD.restaurant_id, NEW.restaurant_id)
+     AND EXISTS (SELECT 1 FROM deals d WHERE d.restaurant_id = r.id AND d.status = 'live' AND d.location_scope IS NOT 'national')
+  ON CONFLICT(entity_type, entity_id) DO UPDATE SET seq = excluded.seq;
+END;
+CREATE TRIGGER trg_catalog_restaurant_locations_deleted AFTER DELETE ON restaurant_locations
+BEGIN
+  INSERT INTO catalog_changes(entity_type, entity_id, seq)
+  SELECT 'restaurant', r.id, (SELECT COALESCE(MAX(seq), 0) + 1 FROM catalog_changes)
+    FROM restaurants r WHERE r.id = OLD.restaurant_id
+     AND EXISTS (SELECT 1 FROM deals d WHERE d.restaurant_id = r.id AND d.status = 'live' AND d.location_scope IS NOT 'national')
+  ON CONFLICT(entity_type, entity_id) DO UPDATE SET seq = excluded.seq;
+END;
+CREATE TRIGGER trg_catalog_search_terms_inserted AFTER INSERT ON search_terms
+BEGIN
+  INSERT INTO catalog_changes(entity_type, entity_id, seq)
+  SELECT 'deal', d.id, (SELECT COALESCE(MAX(seq), 0) + 1 FROM catalog_changes)
+    FROM deals d WHERE d.id IN (iif(NEW.entity_type = 'deal', NEW.entity_id, NULL)) AND d.status = 'live'
+  ON CONFLICT(entity_type, entity_id) DO UPDATE SET seq = excluded.seq;
+  INSERT INTO catalog_changes(entity_type, entity_id, seq)
+  SELECT 'restaurant', r.id, (SELECT COALESCE(MAX(seq), 0) + 1 FROM catalog_changes)
+    FROM restaurants r WHERE r.id IN (iif(NEW.entity_type = 'restaurant', NEW.entity_id, NULL))
+     AND EXISTS (SELECT 1 FROM deals d WHERE d.restaurant_id = r.id AND d.status = 'live')
+  ON CONFLICT(entity_type, entity_id) DO UPDATE SET seq = excluded.seq;
+END;
+CREATE TRIGGER trg_catalog_search_terms_updated AFTER UPDATE ON search_terms
+BEGIN
+  INSERT INTO catalog_changes(entity_type, entity_id, seq)
+  SELECT 'deal', d.id, (SELECT COALESCE(MAX(seq), 0) + 1 FROM catalog_changes)
+    FROM deals d WHERE d.id IN (iif(OLD.entity_type = 'deal', OLD.entity_id, NULL), iif(NEW.entity_type = 'deal', NEW.entity_id, NULL)) AND d.status = 'live'
+  ON CONFLICT(entity_type, entity_id) DO UPDATE SET seq = excluded.seq;
+  INSERT INTO catalog_changes(entity_type, entity_id, seq)
+  SELECT 'restaurant', r.id, (SELECT COALESCE(MAX(seq), 0) + 1 FROM catalog_changes)
+    FROM restaurants r WHERE r.id IN (iif(OLD.entity_type = 'restaurant', OLD.entity_id, NULL), iif(NEW.entity_type = 'restaurant', NEW.entity_id, NULL))
+     AND EXISTS (SELECT 1 FROM deals d WHERE d.restaurant_id = r.id AND d.status = 'live')
+  ON CONFLICT(entity_type, entity_id) DO UPDATE SET seq = excluded.seq;
+END;
+CREATE TRIGGER trg_catalog_search_terms_deleted AFTER DELETE ON search_terms
+BEGIN
+  INSERT INTO catalog_changes(entity_type, entity_id, seq)
+  SELECT 'deal', d.id, (SELECT COALESCE(MAX(seq), 0) + 1 FROM catalog_changes)
+    FROM deals d WHERE d.id IN (iif(OLD.entity_type = 'deal', OLD.entity_id, NULL)) AND d.status = 'live'
+  ON CONFLICT(entity_type, entity_id) DO UPDATE SET seq = excluded.seq;
+  INSERT INTO catalog_changes(entity_type, entity_id, seq)
+  SELECT 'restaurant', r.id, (SELECT COALESCE(MAX(seq), 0) + 1 FROM catalog_changes)
+    FROM restaurants r WHERE r.id IN (iif(OLD.entity_type = 'restaurant', OLD.entity_id, NULL))
+     AND EXISTS (SELECT 1 FROM deals d WHERE d.restaurant_id = r.id AND d.status = 'live')
+  ON CONFLICT(entity_type, entity_id) DO UPDATE SET seq = excluded.seq;
+END;
 
-INSERT INTO role_permissions(role,permission,created_at) VALUES('owner','read_admin','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('owner','create_deals','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('owner','publish_deals','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('owner','verify_deals','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('owner','manage_sponsorships','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('owner','manage_restaurant_photos','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('owner','moderate_suggestions','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('owner','moderate_feedback','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('owner','manage_email','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('owner','manage_users','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('admin','read_admin','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('admin','create_deals','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('admin','publish_deals','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('admin','verify_deals','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('admin','manage_sponsorships','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('admin','manage_restaurant_photos','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('admin','moderate_suggestions','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('admin','moderate_feedback','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('admin','manage_email','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('admin','manage_users','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('deal_editor','read_admin','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('deal_editor','create_deals','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('deal_editor','publish_deals','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('deal_editor','verify_deals','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('deal_editor','manage_restaurant_photos','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('moderator','read_admin','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('moderator','moderate_suggestions','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('moderator','moderate_feedback','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('marketing','read_admin','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('marketing','manage_email','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('marketing','manage_sponsorships','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('analyst','read_admin','2026-12-29 04:05:52');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('supervisor','read_admin','2026-12-29 04:06:17');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('supervisor','create_deals','2026-12-29 04:06:17');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('supervisor','publish_deals','2026-12-29 04:06:17');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('supervisor','verify_deals','2026-12-29 04:06:17');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('supervisor','manage_restaurant_photos','2026-12-29 04:06:17');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('supervisor','moderate_suggestions','2026-12-29 04:06:17');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('supervisor','moderate_feedback','2026-12-29 04:06:17');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('supervisor','reopen_reports','2026-12-29 04:06:17');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('supervisor','view_analytics','2026-12-29 04:06:17');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('finance_manager','read_admin','2026-12-29 04:06:17');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('finance_manager','manage_finance','2026-12-29 04:06:17');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('finance_manager','manage_sponsorships','2026-12-29 04:06:17');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('finance_manager','view_analytics','2026-12-29 04:06:17');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('developer','read_admin','2026-12-29 04:06:17');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('developer','export_data','2026-12-29 04:06:17');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('developer','developer_tools','2026-12-29 04:06:17');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('admin','reopen_reports','2026-12-29 04:06:17');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('admin','view_analytics','2026-12-29 04:06:17');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('admin','manage_campaigns','2026-12-29 04:06:17');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('admin','manage_finance','2026-12-29 04:06:17');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('marketing','view_analytics','2026-12-29 04:06:17');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('marketing','manage_campaigns','2026-12-29 04:06:17');
-INSERT INTO role_permissions(role,permission,created_at) VALUES('analyst','view_analytics','2026-12-29 04:06:17');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('owner','read_admin','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('owner','create_deals','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('owner','publish_deals','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('owner','verify_deals','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('owner','manage_sponsorships','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('owner','manage_restaurant_photos','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('owner','moderate_suggestions','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('owner','moderate_feedback','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('owner','manage_email','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('owner','manage_users','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('admin','read_admin','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('admin','create_deals','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('admin','publish_deals','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('admin','verify_deals','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('admin','manage_sponsorships','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('admin','manage_restaurant_photos','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('admin','moderate_suggestions','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('admin','moderate_feedback','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('admin','manage_email','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('admin','manage_users','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('deal_editor','read_admin','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('deal_editor','create_deals','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('deal_editor','publish_deals','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('deal_editor','verify_deals','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('deal_editor','manage_restaurant_photos','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('moderator','read_admin','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('moderator','moderate_suggestions','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('moderator','moderate_feedback','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('marketing','read_admin','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('marketing','manage_email','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('marketing','manage_sponsorships','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('analyst','read_admin','2026-12-29 09:34:53');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('supervisor','read_admin','2026-12-29 09:35:10');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('supervisor','create_deals','2026-12-29 09:35:10');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('supervisor','publish_deals','2026-12-29 09:35:10');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('supervisor','verify_deals','2026-12-29 09:35:10');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('supervisor','manage_restaurant_photos','2026-12-29 09:35:10');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('supervisor','moderate_suggestions','2026-12-29 09:35:10');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('supervisor','moderate_feedback','2026-12-29 09:35:10');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('supervisor','reopen_reports','2026-12-29 09:35:10');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('supervisor','view_analytics','2026-12-29 09:35:10');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('finance_manager','read_admin','2026-12-29 09:35:10');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('finance_manager','manage_finance','2026-12-29 09:35:10');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('finance_manager','manage_sponsorships','2026-12-29 09:35:10');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('finance_manager','view_analytics','2026-12-29 09:35:10');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('developer','read_admin','2026-12-29 09:35:10');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('developer','export_data','2026-12-29 09:35:10');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('developer','developer_tools','2026-12-29 09:35:10');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('admin','reopen_reports','2026-12-29 09:35:10');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('admin','view_analytics','2026-12-29 09:35:10');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('admin','manage_campaigns','2026-12-29 09:35:10');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('admin','manage_finance','2026-12-29 09:35:10');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('marketing','view_analytics','2026-12-29 09:35:10');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('marketing','manage_campaigns','2026-12-29 09:35:10');
+INSERT INTO role_permissions(role,permission,created_at) VALUES('analyst','view_analytics','2026-12-29 09:35:10');
 
 INSERT INTO data_changes(name, n) VALUES('deals', 0);
 INSERT INTO data_changes(name, n) VALUES('restaurants', 0);

@@ -48,9 +48,8 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
 async function loadListings(): Promise<HomeListings | null> {
   try {
     const { env } = await import("cloudflare:workers");
-    const db = (env as unknown as { DB?: D1Database }).DB;
-    if (!db) return null;
-    return await homeListings(db);
+    if (!(env as unknown as { DB?: D1Database }).DB) return null;
+    return await homeListings(env);
   } catch (error) {
     console.error("home page listings failed", error);
     return null;

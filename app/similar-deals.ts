@@ -90,31 +90,41 @@ export function similarDealsQuery(deal: SimilarDealSource) {
   // on its own would do - a comparison against NULL is never true.
   //
   // Nearby is the deal's own city, or any branch inside the box. Among equally similar deals the
-  // same city comes first, so a Gatineau page still leads with Gatineau when it has the match.
-  const sql = `SELECT id,slug,restaurant,title,price,schedule,cuisine,emoji FROM (
-      SELECT *,ROW_NUMBER() OVER (PARTITION BY COALESCE(restaurant_id,lower(restaurant)) ORDER BY score DESC,local DESC,verified_at DESC) pick FROM (
-        SELECT d.id,d.slug,d.restaurant,d.restaurant_id,d.title,d.price,d.schedule,d.cuisine,d.emoji,d.verified_at,
-          ${dish} + CASE WHEN d.cuisine=? THEN 2 ELSE 0 END + CASE WHEN d.category=? THEN 1 ELSE 0 END score,
-          d.city=? local
-        FROM deals d LEFT JOIN restaurant_locations l ON l.id=d.location_id
+  // same city comes first, so a Gatineau page still leads with Gatineau when it has the match; the
+  // id settles what is left, so the page baked at deploy and one rendered live agree.
+  //
+  // Near is written as two lookups rather than one OR over deals joined to their branches, which no
+  // index can answer: that read every live deal and its branch for every deal page. The city's deals
+  // come from idx_deals_city; the rest from the branches in the box (idx_locations_geo) and the
+  // deals at each. The CROSS JOIN keeps that order: D1 has no current statistics to choose it by.
+  const sql = `WITH near AS (
+      SELECT d.*,1 local FROM deals d WHERE d.city=? AND d.status='live'
+      UNION ALL
+      SELECT d.*,0 FROM restaurant_locations l CROSS JOIN deals d ON d.location_id=l.id AND d.status='live'
+       WHERE l.latitude BETWEEN ? AND ? AND l.longitude BETWEEN ? AND ? AND d.city<>?
+    )
+    SELECT id,slug,restaurant,title,price,schedule,cuisine,emoji FROM (
+      SELECT *,ROW_NUMBER() OVER (PARTITION BY COALESCE(restaurant_id,lower(restaurant)) ORDER BY score DESC,local DESC,verified_at DESC,id) pick FROM (
+        SELECT d.id,d.slug,d.restaurant,d.restaurant_id,d.title,d.price,d.schedule,d.cuisine,d.emoji,d.verified_at,d.local,
+          ${dish} + CASE WHEN d.cuisine=? THEN 2 ELSE 0 END + CASE WHEN d.category=? THEN 1 ELSE 0 END score
+        FROM near d
         WHERE d.id<>?
-          AND (d.city=? OR (l.latitude BETWEEN ? AND ? AND l.longitude BETWEEN ? AND ?))
           AND (d.restaurant_id IS NULL OR ? IS NULL OR d.restaurant_id<>?)
           AND lower(d.restaurant)<>lower(?)
           AND d.active=1 AND d.status='live' AND d.deleted_at IS NULL AND (d.publish_at IS NULL OR datetime(d.publish_at)<=datetime('now'))
       ) WHERE score>0
-    ) WHERE pick=1 ORDER BY score DESC,local DESC,verified_at DESC LIMIT ${SIMILAR_LIMIT}`;
+    ) WHERE pick=1 ORDER BY score DESC,local DESC,verified_at DESC,id LIMIT ${SIMILAR_LIMIT}`;
   const params = [
-    ...stems.map((stem) => `% ${stem}%`),
-    deal.cuisine,
-    deal.category,
-    deal.city,
-    deal.id,
     deal.city,
     located ? Number(deal.latitude) - latSpan : null,
     located ? Number(deal.latitude) + latSpan : null,
     located ? Number(deal.longitude) - lngSpan : null,
     located ? Number(deal.longitude) + lngSpan : null,
+    deal.city,
+    ...stems.map((stem) => `% ${stem}%`),
+    deal.cuisine,
+    deal.category,
+    deal.id,
     deal.restaurant_id,
     deal.restaurant_id,
     deal.restaurant,

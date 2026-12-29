@@ -83,12 +83,10 @@ test("a brand-wide or national offer is never shown or filtered as a city", () =
 test("deep links name a deal and a status the inventory knows", () => {
   assert.deepEqual(inventory.inventoryLink("?deal=joes-halifax-wings&status=live"), { deal: "joes-halifax-wings", status: "live" });
   assert.deepEqual(inventory.inventoryLink("?status=everything"), { deal: "", status: "" });
-  // A linked deal past the loaded rows is searched for by the restaurant word its id starts with.
-  assert.equal(inventory.searchTermForDealId("slaymaker-nichols-charlottetown-old-fashioned-happy-hour"), "slaymaker");
-  assert.equal(inventory.searchTermForDealId("suggestion-42"), "");
   assert.match(deals, /inventoryLink\(search\)/);
   assert.match(deals, /geoFromSearch\(search\)/);
-  assert.match(deals, /searchTermForDealId\(link\.deal\)/);
+  // A linked deal past the loaded rows is asked for by its id.
+  assert.match(deals, /findDeal\(link\.deal\)/);
   assert.match(deals, /scrollIntoView/);
   // Each place level goes to the server search, which already accepts them.
   for (const param of ["deal_city", "deal_region", "deal_country", "deal_postal"]) assert.ok(deals.includes(`"${param}"`), `${param} must be sent`);

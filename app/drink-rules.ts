@@ -430,11 +430,20 @@ export const DRINK_RULE_DEAL_SQL = `SELECT d.id,d.restaurant,d.title,d.price,d.d
   WHERE d.id=? AND d.deleted_at IS NULL`;
 
 /**
- * Every live deal, for the admin's list of live drink deals to fix. Every live deal rather than
- * the alcohol ones, since which are alcohol is decided in JS (app/alcohol.ts).
+ * The words of every live deal, for the admin's list of live drink deals to fix. Every live deal,
+ * since which of them mention alcohol is decided in JS (referencesAlcohol in app/alcohol.ts) and the
+ * rest of the check only asks where a deal runs once it does: reading that for the whole catalogue
+ * was 65,000 rows, two thirds of them the branches of three chains' food deals. The table is read as
+ * it lies, because most of it is live and an index would read each live deal twice.
  */
-export const DRINK_RULE_LIVE_SQL = DRINK_RULE_DEAL_SQL
-  .replace("SELECT d.id,", "SELECT d.id,d.city,d.emoji,d.status,")
+export const DRINK_RULE_WORDS_SQL = `SELECT d.id,${READABLE_FIELDS.map((field) => `d.${field}`).join(",")} FROM deals d NOT INDEXED WHERE d.status='live' AND d.deleted_at IS NULL`;
+
+/** DRINK_RULE_DEAL_SQL for many live deals: the ones named, and all of the restaurants named (two JSON arrays of ids). */
+export const DRINK_RULE_DEALS_SQL = DRINK_RULE_DEAL_SQL
+  .replace("SELECT d.id,", "SELECT d.id,d.city,d.emoji,")
+  .replace("FROM deals d LEFT JOIN", `FROM (SELECT value id FROM json_each(?1)
+      UNION SELECT own.id FROM json_each(?2) named CROSS JOIN deals own ON own.restaurant_id=named.value) asked
+    CROSS JOIN deals d ON d.id=asked.id LEFT JOIN`)
   .replace("WHERE d.id=? AND d.deleted_at IS NULL", "WHERE d.status='live' AND d.deleted_at IS NULL");
 
 export interface DrinkRuleRow extends DrinkRuleDeal {
@@ -475,28 +484,16 @@ export interface DrinkRuleAlert {
 /** At most this many in the admin's list; blocking ones first. */
 export const DRINK_RULE_ALERT_LIMIT = 60;
 
-// Each live deal's issues, kept beside the words they were read from. The check runs a dozen
-// patterns over every live deal's copy - some fifty milliseconds of CPU across the catalogue, on a
-// Worker allowed ten a request - and the workspace asks for it again whenever any deal changes
-// (workspaceParts in app/api/admin/route.ts). The answer for a deal depends on nothing but its
-// row, so a deal whose row reads as it did last time keeps its answer, and an edit re-reads the
-// one deal it touched. Bounded to the catalogue's size: a deal that leaves the live list leaves
-// the map at the next build.
-const ISSUES_BY_DEAL = new Map<string, { row: string; issues: DrinkRuleIssue[] }>();
-const rowKey = (row: DrinkRuleRow) => JSON.stringify([row.restaurant, row.title, row.price, row.description, row.category, row.cuisine, row.terms, row.restrictions, row.schedule, row.source_url, row.location_scope, row.website, row.national_country, row.footprint, row.places, row.windows]);
+/** The deals among `rows` that break, or may break, a rule, as the admin's list shows them. */
+export function drinkRuleAlerts(rows: readonly (DrinkRuleRow & { city?: string | null; emoji?: string | null })[]): DrinkRuleAlert[] {
+  return rows.flatMap((row) => {
+    const issues = drinkIssuesForRow(row);
+    return issues.length ? [{ id: row.id, restaurant: String(row.restaurant || ""), title: String(row.title || ""), city: String(row.city || ""), emoji: String(row.emoji || ""), issues }] : [];
+  });
+}
 
-export function buildDrinkRuleAlerts(rows: readonly (DrinkRuleRow & { city?: string | null; emoji?: string | null })[]): DrinkRuleAlert[] {
-  const alerts: DrinkRuleAlert[] = [];
-  const seen = new Map<string, { row: string; issues: DrinkRuleIssue[] }>();
-  for (const row of rows) {
-    const key = rowKey(row);
-    const known = ISSUES_BY_DEAL.get(row.id);
-    const issues = known && known.row === key ? known.issues : drinkIssuesForRow(row);
-    seen.set(row.id, { row: key, issues });
-    if (issues.length) alerts.push({ id: row.id, restaurant: String(row.restaurant || ""), title: String(row.title || ""), city: String(row.city || ""), emoji: String(row.emoji || ""), issues });
-  }
-  ISSUES_BY_DEAL.clear();
-  for (const [id, entry] of seen) ISSUES_BY_DEAL.set(id, entry);
+/** The admin's list: the ones that would be refused today first, then by city and restaurant. */
+export function listDrinkRuleAlerts(alerts: readonly DrinkRuleAlert[]): DrinkRuleAlert[] {
   const blocks = (alert: DrinkRuleAlert) => alert.issues.some((issue) => issue.severity === "block") ? 0 : 1;
-  return alerts.sort((a, b) => blocks(a) - blocks(b) || a.city.localeCompare(b.city) || a.restaurant.localeCompare(b.restaurant)).slice(0, DRINK_RULE_ALERT_LIMIT);
+  return [...alerts].sort((a, b) => blocks(a) - blocks(b) || a.city.localeCompare(b.city) || a.restaurant.localeCompare(b.restaurant)).slice(0, DRINK_RULE_ALERT_LIMIT);
 }

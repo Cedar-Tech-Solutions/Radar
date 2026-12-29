@@ -4,6 +4,7 @@ import { apiError, readJson } from "../../../api-utils";
 import { requireStaff, writeAudit } from "../../../admin-guard";
 import { publicDealPredicate } from "../../../deal-lifecycle";
 import { isSearchVerdict, searchSignals } from "../../../search-signals";
+import { keepFigure, keptFigure } from "../../../staff-figures";
 
 // The Growth section's date-ranged figures, read when the section is opened rather than with the
 // whole workspace.
@@ -21,7 +22,10 @@ import { isSearchVerdict, searchSignals } from "../../../search-signals";
 // Cost: the Worker has a tight per-request CPU allowance. Every figure is aggregated in SQL,
 // every list has a LIMIT, and every date filter sits on an indexed column (product_events
 // (type,created_at); pageviews_daily's day-leading key; favorites and email_leads by
-// drizzle/0074). The Worker only shapes a few hundred rows.
+// drizzle/0074). The Worker only shapes a few hundred rows. The overview is still a pass over the
+// range's events, about 29,000 rows for 30 days, so one is kept for a quarter of an hour
+// (app/staff-figures.ts) and the section says so. The search part is not: a verdict staff record
+// there has to show at once.
 //
 // Who: view_analytics, the grant the Growth section answers to (sections.ts canOpenTab). Every
 // figure here is an anonymous count - no row names a person - so nothing is split further.
@@ -38,6 +42,8 @@ const DEAL_ROWS = 300;
 const QUIET_ROWS = 300;
 const TERM_ROWS = 100;
 
+const OVERVIEW_MAX_AGE_MS = 15 * 60_000;
+
 const canReadGrowth = (user: AppUser) => hasPermission(user, "view_analytics");
 
 function parseRange(value: string | null): Range {
@@ -51,7 +57,13 @@ export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const range = parseRange(params.get("range"));
   const part = params.get("part") || "overview";
-  if (part === "overview") return Response.json({ range, ...(await readOverview(range)) });
+  if (part === "overview") {
+    const origin = new URL(request.url).origin;
+    const kept = await keptFigure<Awaited<ReturnType<typeof readOverview>>>(origin, `growth-${range}`, OVERVIEW_MAX_AGE_MS);
+    const overview = kept ?? await readOverview(range);
+    if (!kept) keepFigure(origin, `growth-${range}`, overview, OVERVIEW_MAX_AGE_MS);
+    return Response.json({ range, ...overview });
+  }
   if (part === "search") {
     const market = (params.get("market") || "").trim().slice(0, 80);
     const zeroOnly = params.get("zero") === "1";
@@ -141,14 +153,19 @@ async function readOverview(range: Range) {
     // nobody opened in the range. Oldest first - a deal up for months with no views says more than
     // one added yesterday. created_at is typed nullable: the column itself allows it (drizzle/0196
     // dates every insert, but nothing here depends on that). last_opened says whether it was ever
-    // opened at all. Both subqueries use
-    // the (entity_id,type) index, one deal at a time, over a catalog of a few hundred live deals.
+    // opened at all.
+    //
+    // The three indexes are named because D1, with no current statistics to go by, chose others: it
+    // read every click of the range again for each live deal, and every deal before keeping the
+    // oldest, which was 5,438,000 rows for one opening of this section on a production-sized copy -
+    // more than the whole account may read in a day (docs/D1-BUDGET.md). Walked oldest first by
+    // created_at, each deal looking up its own clicks, the list is full after about 3,000.
     env.DB.prepare(
       `SELECT d.id,d.title,d.restaurant,d.city,d.location_scope,d.verification_status,d.created_at,l.region,COALESCE(l.country,r.country) country,
-              (SELECT MAX(pe.created_at) FROM product_events pe WHERE pe.entity_id=d.id AND pe.type='deal_click') last_opened
-         FROM deals d LEFT JOIN restaurants r ON r.id=d.restaurant_id LEFT JOIN restaurant_locations l ON l.id=d.location_id
+              (SELECT MAX(pe.created_at) FROM product_events pe INDEXED BY idx_product_events_entity_type WHERE pe.entity_id=d.id AND pe.type='deal_click') last_opened
+         FROM deals d INDEXED BY idx_deals_created_at LEFT JOIN restaurants r ON r.id=d.restaurant_id LEFT JOIN restaurant_locations l ON l.id=d.location_id
         WHERE ${publicDealPredicate}
-          AND NOT EXISTS (SELECT 1 FROM product_events pe WHERE pe.entity_id=d.id AND pe.type='deal_click' AND pe.created_at>=datetime('now',?))
+          AND NOT EXISTS (SELECT 1 FROM product_events pe INDEXED BY idx_product_events_entity_type WHERE pe.entity_id=d.id AND pe.type='deal_click' AND pe.created_at>=datetime('now',?))
         ORDER BY d.created_at LIMIT ${QUIET_ROWS}`,
     ).bind(current).all<QuietRow>(),
     // Page views by day and kind, so the client can leave out the home page and other

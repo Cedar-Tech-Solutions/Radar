@@ -121,6 +121,10 @@ export const deals = sqliteTable(
     // Looked up by value, not by key: the photo work asks how many rows share a given source_url,
     // to tell a restaurant's own page from an aggregator listing shared by dozens.
     index("idx_deals_source_url").on(t.sourceUrl),
+    // The staff inventory's order, and a city's live deals for the similar offers on a deal page: what
+    // either reads is what it shows, not the whole table (drizzle/0202).
+    index("idx_deals_inventory").on(sql`${t.sponsored} DESC`, t.city, t.restaurant, t.id).where(sql`deleted_at IS NULL`),
+    index("idx_deals_city").on(t.city, t.status),
   ],
 );
 

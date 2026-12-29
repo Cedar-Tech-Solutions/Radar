@@ -50,7 +50,7 @@ function placeLabel(report: AdminReport) {
 type Decision = { id: number; kind: "resolved" | "rejected" | "reopen" };
 
 export default function ReportsTab() {
-  const { data, busy, action, navCounts, canModerateFeedback, canReopenReports, openTab } = useWorkspace();
+  const { data, busy, action, canModerateFeedback, canReopenReports, openTab } = useWorkspace();
   const { listQueryFor, setListQueryFor, pageFor, setPageFor } = useListScope();
   const [statusFilter, setStatusFilter] = useTabState<string>("reports.status", "active");
   const [categoryFilter, setCategoryFilter] = useTabState<string>("reports.category", "");
@@ -94,7 +94,7 @@ export default function ReportsTab() {
     <Card className="sw-reports">
       <CardHead
         title="Accuracy reports"
-        actions={<span className="status">{navCounts.openReports} need action</span>}
+        actions={<span className="status">{data.badges.reports} need action</span>}
       >
         Readers telling us a deal has ended or is wrong. Check the deal against its source, fix the deal, then close the report with what you found.
       </CardHead>

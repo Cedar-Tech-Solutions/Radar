@@ -86,6 +86,7 @@ const withReadiness = (drafts: DraftReviewRow[]): Row[] => drafts.map((draft) =>
  */
 export default function DraftReview({
   drafts,
+  waiting,
   now,
   canPublish,
   canVerify,
@@ -94,13 +95,15 @@ export default function DraftReview({
   onChanged,
 }: {
   drafts: DraftReviewRow[];
+  /** How many drafts there are, which can be more than the screen loads at once. */
+  waiting: number;
   now: number;
   canPublish: boolean;
   canVerify: boolean;
   canEdit: boolean;
   onEdit: (draft: DraftReviewRow) => Promise<void> | void;
-  /** Reloads the workspace and hands back the fresh drafts, so the next selection is made from them. */
-  onChanged: () => Promise<DraftReviewRow[] | null>;
+  /** Brings the list up to date after a decision on this draft and hands it back, so the next selection is made from it. */
+  onChanged: (id: string) => Promise<DraftReviewRow[] | null>;
 }) {
   const { tabState } = useWorkspace();
   // A deep link (/admin/drafts?city=Halifax) wins over whatever filter was kept from earlier, once,
@@ -124,6 +127,7 @@ export default function DraftReview({
   const rows = useMemo(() => withReadiness(drafts), [drafts]);
   const filters = { geo, ready, query };
   const visible = filterDrafts(rows, filters);
+  const total = Math.max(waiting, drafts.length);
   const readyCount = rows.filter(({ readiness }) => !readiness.blockers.length).length;
   // A kept selection that the filters now hide falls back to the first draft shown, without
   // forgetting it: clearing the filter brings the same draft back.
@@ -182,10 +186,10 @@ export default function DraftReview({
         // Nothing was written: say why and stay on this draft, so it can be fixed in the editor.
         const skipped = result.skipped[0];
         setMessage({ kind: "error", text: `${name} was not ${decision === "publish" ? "published" : "archived"}: ${skipped ? DRAFT_SKIP_TEXT[skipped.reason] || skipped.reason : result.warning || "it is no longer a draft"}.` });
-        await onChanged();
+        await onChanged(draft.id);
         return;
       }
-      const fresh = await onChanged();
+      const fresh = await onChanged(draft.id);
       const after = fresh ? filterDrafts(withReadiness(fresh), filters).map(({ draft: row }) => row.id) : before.filter((id) => id !== draft.id);
       const next = nextDraftAfter(before, draft.id, after);
       setSelectedId(next);
@@ -225,8 +229,9 @@ export default function DraftReview({
     <Card className="sw-drafts" aria-labelledby="draft-review-title">
       <header className="sw-panel-head">
         <div>
-          <h2 id="draft-review-title">{drafts.length} draft{drafts.length === 1 ? "" : "s"} waiting for a decision</h2>
+          <h2 id="draft-review-title">{total} draft{total === 1 ? "" : "s"} waiting for a decision</h2>
           <p>
+            {total > drafts.length ? `The first ${drafts.length} are listed, and more follow as they are decided. ` : ""}
             {readyCount} can publish from here; the rest need a fix in the editor first. Select a draft, open its source,
             compare the marked words with the listing, then publish it or archive it with a reason.
           </p>

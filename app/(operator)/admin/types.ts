@@ -21,6 +21,9 @@ export interface AdminDeal {
   // The restaurant's, not the deal's. It is edited here because this editor is where restaurants
   // are created - see the Dining field below.
   service_style: string | null;
+  /** Also the restaurant's, for the card preview. */
+  restaurant_website?: string | null;
+  restaurant_photo?: string | null;
   emoji: string;
   source_url: string;
   sponsored: number;
@@ -317,9 +320,43 @@ export interface AdminAffiliateBalance {
   has_account: number | null;
 }
 
+/** The deals the inventory lists, by name: for the workspace search, and for pointing at one. */
+export type AdminDealName = Pick<AdminDeal, "id" | "restaurant" | "title" | "city" | "cuisine" | "status" | "location_region" | "location_country">;
+
+/** What is waiting in each queue, for the numbers beside the sidebar's links. Zero where the viewer may not open it. */
+export interface AdminBadges {
+  reminders: number;
+  drafts: number;
+  /** Deals past their end date. */
+  ended: number;
+  missingPhoto: number;
+  restaurantEdits: number;
+  suggestions: number;
+  reports: number;
+  feedback: number;
+  waitlist: number;
+  creatorApplications: number;
+  approvals: number;
+}
+
+/** One deal as an action left it (readChangedDeal in app/api/admin/route.ts). */
+export interface AdminChangedDeal {
+  id: string;
+  /** The deal, unless it is gone, with the other deals of its restaurant: saving one can change what their rows say of it. */
+  deals: AdminDeal[];
+  /** Its row on the draft review screen, for as long as it is a draft. */
+  draft: DraftReviewRow | null;
+}
+
+// Each load carries what the section on screen shows and no more (workspace-data.ts), so everything
+// here but the first two is only as fresh as the last load that asked for it. A section is drawn once
+// what it shows has arrived; the lists the page itself reaches for start out empty.
 export interface AdminData {
   currentUser: { id: string; role: string; name: string; email: string; permissions: string[] };
+  badges: AdminBadges;
   deals: AdminDeal[];
+  /** The same deals as `deals`, with only what naming one takes. */
+  dealNames: AdminDealName[];
   // Ranked across the whole catalog by the server (app/review-queue.ts), not derived from `deals`.
   reviewQueue?: ReviewQueue;
   // Deals to renew or confirm, opened daily at noon Eastern (app/staff-reminders.ts).
@@ -330,7 +367,6 @@ export interface AdminData {
   suggestions: AdminSuggestion[];
   users: AdminUser[];
   feedback: AdminFeedback[];
-  audit: AdminAuditEvent[];
   restaurants: AdminRestaurant[];
   restaurantManagers?: AdminRestaurantManager[];
   // Restaurant managers' edits waiting for review; empty without create_deals.

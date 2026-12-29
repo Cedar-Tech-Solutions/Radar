@@ -80,7 +80,7 @@ test("the page leads with its own address", () => {
 test("the related list is other restaurants, headed as such", () => {
   const page = source();
   assert.match(page, /const similarQuery = similarDealsQuery\(deal\)/);
-  assert.match(page, /env\.DB\.prepare\(similarQuery\.sql\)\.bind\(\.\.\.similarQuery\.params\)/);
+  assert.match(page, /deployEntry\(env, "similar", deal\.id, async \(db\) => \(await db\.prepare\(similarQuery\.sql\)\.bind\(\.\.\.similarQuery\.params\)/);
   assert.doesNotMatch(page, /CASE WHEN restaurant_id=\? THEN 0/, "the old query ranked this restaurant first");
   assert.match(page, /<h2>\{t\("similarOffers"\)\}<\/h2><div className="similar-deals">/);
   assert.doesNotMatch(page, /moreFromRestaurant/);

@@ -15,19 +15,24 @@ import { classifyServiceStyle, dealCopyForServiceStyle, type ServiceStyle } from
 import { requestPayout } from "../../affiliate-payouts";
 import { normalizeReferralCode, resolveReferralCode } from "../../referral-code";
 import { resolveRejectionReason } from "../../suggestion-review";
-import { REVIEW_QUEUE_SQL, buildReviewQueue, type ReviewQueueRow } from "../../review-queue";
+import {
+  REVIEW_QUEUE_LISTED_SQL, REVIEW_QUEUE_SQL, buildReviewQueue, recheckReviewQueue, reviewQueueRunsLow, type ReviewQueue, type ReviewQueueRow,
+} from "../../review-queue";
 import { collectReads, type CollectedReads } from "../../d1-reads";
-import { CLEAR_STAFF_REMINDERS_SQL, OPEN_STAFF_REMINDERS_SQL, type StaffReminder } from "../../staff-reminders";
+import { keepFigure, keptFigure } from "../../staff-figures";
+import { parseWorkspaceData, type WorkspaceData } from "../../(operator)/admin/workspace-data";
+import { CLEAR_REMINDERS_OF_DEALS_SQL, OPEN_STAFF_REMINDERS_SQL, type StaffReminder } from "../../staff-reminders";
 import { timezoneForPlace, timezoneForPostal } from "../../place-timezone";
 import {
   DRAFT_ARCHIVE_SQL, DRAFT_AUDIT_SQL, DRAFT_BATCH_READ_SQL, DRAFT_CONFIRM_LOCATIONS_SQL, DRAFT_INSERT_SCHEDULES_SQL,
-  DRAFT_PUBLISH_SQL, DRAFT_REVIEW_SQL, DRAFT_VERIFY_EVENTS_SQL, MAX_DRAFT_BATCH, parseDraftBatchItems, planDraftPublish,
+  DRAFT_PUBLISH_SQL, DRAFT_REVIEW_ONE_SQL, DRAFT_REVIEW_SQL, DRAFT_VERIFY_EVENTS_SQL, MAX_DRAFT_BATCH, parseDraftBatchItems, planDraftPublish,
   type DraftBatchRow, type DraftReviewRow,
 } from "../../draft-review";
 import {
-  DRINK_RULE_DEAL_SQL, DRINK_RULE_LIVE_SQL, blockingDrinkIssues, buildDrinkRuleAlerts, describeDrinkIssues, drinkIssuesForRow,
-  type DrinkRuleDeal, type DrinkRuleRow,
+  DRINK_RULE_DEALS_SQL, DRINK_RULE_DEAL_SQL, DRINK_RULE_WORDS_SQL, blockingDrinkIssues, describeDrinkIssues, drinkIssuesForRow,
+  drinkRuleAlerts as findDrinkRuleAlerts, listDrinkRuleAlerts, type DrinkRuleAlert, type DrinkRuleDeal, type DrinkRuleRow,
 } from "../../drink-rules";
+import { referencesAlcohol } from "../../alcohol";
 
 interface AdminDealRow {
   id: string;
@@ -69,15 +74,18 @@ interface AdminDealRow {
   // The restaurant's service_style, not the deal's - the deal editor shows and edits it
   // because that editor is where restaurants get created. See save_deal below.
   service_style: string | null;
+  /** Its website and photo, which the card preview draws. */
+  restaurant_website: string | null;
+  restaurant_photo: string | null;
   timezone: string | null;
   latitude: number | null;
   longitude: number | null;
-  verification_count: number;
   curated_keywords: string | null;
   /** The restaurant's own search terms (entity_type 'restaurant'), which search adds to every deal
    * of the restaurant. Shown read-only: the deal editor saves only the deal's own. */
   restaurant_keywords: string | null;
   schedules: number;
+  /** 1 when at least one offer location is confirmed, which is what publishing asks for; else 0. */
   confirmed_locations: number;
   full_postal: string | null;
   schedule_days: string | null;
@@ -695,18 +703,35 @@ async function syncDealSponsoredFlag(dealId: string) {
 // The three side tables are read for the deals on this page only. They used to be read whole and
 // matched up afterwards, and deal_locations is the one table in D1 that is not small: a national
 // chain's deal can carry a row for every branch, and those rows stayed when the deals became 'brand'
-// and then 'national' (drizzle/0049, 0050). Every workspace load, every save (the client reloads
-// after each one) and every keystroke of the deal search parsed all of them, and a national deal on
-// the page carried thousands of branches into the response. Megabytes of rows is more than the
+// and then 'national' (drizzle/0049, 0050). Every workspace load, every save (the client read it all
+// again after each one) and every keystroke of the deal search parsed all of them, and a national deal
+// on the page carried thousands of branches into the response. Megabytes of rows is more than the
 // platform's per-request CPU limit allows, and the workspace failed with it.
 //
 // A 'brand' or 'national' deal gets no location rows at all. Nothing reads them - the public API
 // skips them (app/api/deals/route.ts) and the deal page lists a brand's branches from the brand -
 // and the editor's per-address list is no way to look at ten thousand branches. Its editor falls
 // back to the deal's own address, the same as a deal saved before deal_locations existed.
+//
+// Which deals are on the page is decided first, from as little as will order them, and only those are
+// looked up in the tables beside them: SQLite works out every column of every row before it sorts, so
+// asked for in one step this read each deal's schedules, branches and search terms for the whole
+// catalogue, and three national deals' 21,000 branch rows with them, to list 500 (docs/D1-BUDGET.md).
+// The unfiltered list is the start of an index kept in its order, named because D1 has no current
+// statistics to choose it by.
+const DEAL_LIST_ORDER = "d.sponsored DESC,d.city,d.restaurant,d.id";
+const DEAL_JOINS = "LEFT JOIN restaurants r ON r.id=d.restaurant_id LEFT JOIN restaurant_locations l ON l.id=d.location_id";
 async function readAdminDeals(db: CollectedReads, where: string, bindings: string[]): Promise<AdminDealRow[]> {
+  const page = where
+    ? `SELECT d.id FROM deals d ${DEAL_JOINS} WHERE d.deleted_at IS NULL${where} ORDER BY ${DEAL_LIST_ORDER} LIMIT 500`
+    : `SELECT d.id FROM deals d INDEXED BY idx_deals_inventory WHERE d.deleted_at IS NULL ORDER BY ${DEAL_LIST_ORDER} LIMIT 500`;
   const { results: rows } = await db.prepare(
-    `SELECT d.*,r.name canonical_restaurant,r.service_style,l.timezone,l.latitude,l.longitude,l.full_postal,l.region location_region,COALESCE(l.country,r.country) location_country,(SELECT COUNT(*) FROM verification_events v WHERE v.deal_id=d.id) verification_count,(SELECT group_concat(term,', ') FROM search_terms st WHERE st.entity_type='deal' AND st.entity_id=d.id AND st.source='curated') curated_keywords,(SELECT group_concat(term,', ') FROM search_terms st WHERE st.entity_type='restaurant' AND st.entity_id=d.restaurant_id) restaurant_keywords,(SELECT COUNT(*) FROM deal_schedules s WHERE s.deal_id=d.id) schedules,(SELECT COUNT(*) FROM deal_locations dl WHERE dl.deal_id=d.id AND dl.eligibility='confirmed') confirmed_locations,(SELECT s.days FROM deal_schedules s WHERE s.deal_id=d.id ORDER BY s.id LIMIT 1) schedule_days,(SELECT s.start_time FROM deal_schedules s WHERE s.deal_id=d.id ORDER BY s.id LIMIT 1) schedule_start,(SELECT s.end_time FROM deal_schedules s WHERE s.deal_id=d.id ORDER BY s.id LIMIT 1) schedule_end FROM deals d LEFT JOIN restaurants r ON r.id=d.restaurant_id LEFT JOIN restaurant_locations l ON l.id=d.location_id WHERE d.deleted_at IS NULL${where} ORDER BY d.sponsored DESC,d.city,d.restaurant LIMIT 500`,
+    `WITH page AS MATERIALIZED (${page})
+     SELECT d.*,r.name canonical_restaurant,r.service_style,r.website restaurant_website,r.photo_url restaurant_photo,l.timezone,l.latitude,l.longitude,l.full_postal,l.region location_region,COALESCE(l.country,r.country) location_country,
+            (SELECT group_concat(term,', ') FROM search_terms st WHERE st.entity_type='deal' AND st.entity_id=d.id AND st.source='curated') curated_keywords,
+            (SELECT group_concat(term,', ') FROM search_terms st WHERE st.entity_type='restaurant' AND st.entity_id=d.restaurant_id) restaurant_keywords,
+            EXISTS(SELECT 1 FROM deal_locations dl WHERE dl.deal_id=d.id AND dl.eligibility='confirmed') confirmed_locations
+       FROM page CROSS JOIN deals d ON d.id=page.id ${DEAL_JOINS} ORDER BY ${DEAL_LIST_ORDER}`,
   ).bind(...bindings).all<AdminDealRow>();
   if (!rows.length) return rows;
   // One bound JSON array rather than a placeholder per id: D1 allows 100 bound parameters, and the
@@ -725,7 +750,9 @@ async function readAdminDeals(db: CollectedReads, where: string, bindings: strin
     ).bind(pageIds).all<{ deal_id: string; id: number; name: string; original_price: string | null; discounted_price: string }>(),
   ]);
   const windowsByDeal = new Map<string, NonNullable<AdminDealRow["schedule_windows"]>>();
+  const firstWindow = new Map<string, (typeof windowRows.results)[number]>();
   for (const row of windowRows.results) {
+    if (!firstWindow.has(row.deal_id)) firstWindow.set(row.deal_id, row);
     let days: string[] = [];
     try { days = JSON.parse(row.days || "[]"); } catch { days = []; }
     const list = windowsByDeal.get(row.deal_id) || [];
@@ -745,7 +772,12 @@ async function readAdminDeals(db: CollectedReads, where: string, bindings: strin
     itemsByDeal.set(row.deal_id, list);
   }
   for (const deal of rows) {
+    const first = firstWindow.get(deal.id);
     deal.schedule_windows = windowsByDeal.get(deal.id) || [];
+    deal.schedules = deal.schedule_windows.length;
+    deal.schedule_days = first?.days ?? null;
+    deal.schedule_start = first?.start_time ?? null;
+    deal.schedule_end = first?.end_time ?? null;
     deal.locations = locationsByDeal.get(deal.id) || [];
     deal.items = itemsByDeal.get(deal.id) || [];
   }
@@ -755,13 +787,14 @@ async function readAdminDeals(db: CollectedReads, where: string, bindings: strin
 // The workspace's heaviest lists, kept by this isolate between requests, each already serialised.
 //
 // The deal inventory (up to 500 rows with their windows, locations and items), the draft review,
-// the restaurants, the open reminders, the review queue and the coverage tree are the same for
-// every staff member who may see them, and together they are nearly all of a workspace load -
-// 1.85 MB of the 1.9 MB a load sent, measured locally - and over a hundred milliseconds of CPU to
-// read out of D1 and serialise again: on every load, and on the reload after every action, for
-// lists that mostly had not changed. The deal list alone used to be kept, under a fingerprint of
-// MAX(updated_at) over its tables and the audit log's last row, which every action moves: the
-// reload after each one rebuilt the whole inventory.
+// the restaurants, the open reminders and the coverage tree are the same for every staff member who
+// may see them, and together they were nearly all of a workspace load - 1.85 MB of the 1.9 MB a load
+// sent, measured locally - and over a hundred milliseconds of CPU to read out of D1 and serialise
+// again: on every load, and after every action, for lists that mostly had not changed. The deal list
+// alone used to be kept, under a fingerprint of MAX(updated_at) over its tables and the audit log's
+// last row, which every action moves: the load after each one rebuilt the whole inventory. A load now
+// asks for the lists its section shows and no others (workspace-data.ts), and these are what is kept
+// of them.
 //
 // Each isolate now keeps the last answer for each part, as the string it sent, under the change
 // counters of the tables the part is built from: data_changes, one counter per table, moved by a
@@ -775,20 +808,24 @@ async function readAdminDeals(db: CollectedReads, where: string, bindings: strin
 // order could keep an edit out of the workspace. PART_MAX_AGE_MS is the backstop for a write the
 // counters do not see - a table with no trigger, which no part reads (tests/admin-workspace-cost
 // .test.mjs holds each part's tables to the migrations), or a hand edit through a path that has
-// one. The review queue's click counts come from product_events, which clicks move constantly and
-// which no part may wait on, so that part is refreshed by time alone (REVIEW_QUEUE_MAX_AGE_MS).
-// Kept in memory only, never in a shared cache: the inventory holds internal notes, and the isolate
+// one. Kept in memory only, never in a shared cache: the inventory holds internal notes, and the isolate
 // is the one place it cannot leak from. What the viewer may see is decided per request, after.
+//
+// The figures that take the whole catalogue, or months of events, to work out are kept longer and
+// shared by the data centre instead: see WORKSPACE_FIGURES below.
 const PART_MAX_AGE_MS = 5 * 60_000;
-const REVIEW_QUEUE_MAX_AGE_MS = 60_000;
 const WORKSPACE_PARTS = {
-  deals: { tables: ["deals", "restaurants", "restaurant_locations", "deal_locations", "deal_items", "verification_events", "deal_schedules", "search_terms"], maxAgeMs: PART_MAX_AGE_MS },
-  drinkRuleAlerts: { tables: ["deals", "restaurants", "restaurant_locations", "deal_locations", "deal_schedules"], maxAgeMs: PART_MAX_AGE_MS },
+  deals: { tables: ["deals", "restaurants", "restaurant_locations", "deal_locations", "deal_items", "deal_schedules", "search_terms"], maxAgeMs: PART_MAX_AGE_MS },
+  dealNames: { tables: ["deals", "restaurants", "restaurant_locations"], maxAgeMs: PART_MAX_AGE_MS },
+  dealTotals: { tables: ["deals"], maxAgeMs: PART_MAX_AGE_MS },
   draftReview: { tables: ["deals", "restaurants", "restaurant_locations", "deal_locations", "deal_schedules", "staff_reminders", "market_coverage"], maxAgeMs: PART_MAX_AGE_MS },
-  reviewQueue: { tables: ["deals", "restaurants", "favorites", "verification_events", "market_coverage"], maxAgeMs: REVIEW_QUEUE_MAX_AGE_MS },
   restaurants: { tables: ["restaurants"], maxAgeMs: PART_MAX_AGE_MS },
   staffReminders: { tables: ["staff_reminders", "deals"], maxAgeMs: PART_MAX_AGE_MS },
+  coverageCounts: { tables: ["deals", "market_coverage"], maxAgeMs: PART_MAX_AGE_MS },
   coverageTree: { tables: ["deals", "restaurants", "restaurant_locations"], maxAgeMs: PART_MAX_AGE_MS },
+  // The sidebar's numbers that come from those tables, which every load sends.
+  catalogBadges: { tables: ["deals", "staff_reminders"], maxAgeMs: PART_MAX_AGE_MS },
+  photoBadge: { tables: ["restaurants"], maxAgeMs: PART_MAX_AGE_MS },
 } as const satisfies Record<string, { tables: readonly string[]; maxAgeMs: number }>;
 type WorkspacePart = keyof typeof WORKSPACE_PARTS;
 const keptParts = new Map<WorkspacePart, { counters: string; readAt: number; json: string }>();
@@ -822,6 +859,227 @@ function workspaceParts(counters: Map<string, number>, now: number) {
       return json;
     },
   };
+}
+
+// The figures kept for the whole data centre (app/staff-figures.ts), and for how long.
+//
+// Each is a pass over the catalogue or the event log that does not change with one edit, or changes
+// in a way that can be read for itself: a kept review queue has the deals it lists looked at again,
+// and the kept drink-rule alerts have the deals that changed since checked again. So opening the
+// overview, and every action on it, costs what is new rather than what there is.
+const MINUTE = 60_000, HOUR = 60 * MINUTE;
+const WORKSPACE_FIGURES = {
+  // Saves and clicks rank it, and those move all day; an hour behind changes no one's order of work.
+  reviewQueue: { name: "review-queue", maxAgeMs: HOUR },
+  // Re-read whole once a day, which is also how a changed rule reaches a deal nobody touched.
+  drinkRules: { name: "drink-rules", maxAgeMs: 24 * HOUR },
+  trends: { name: "trends", maxAgeMs: 15 * MINUTE },
+  leaders: { name: "leaders", maxAgeMs: HOUR },
+  emptySearches: { name: "empty-searches", maxAgeMs: HOUR },
+} as const;
+
+/** A review queue as it was read, with the counters it was read under. */
+interface KeptQueue { at: number; counters: string; queue: ReviewQueue }
+/** Every live deal's drink-rule alerts, and the place in catalog_changes they are true up to. */
+interface KeptDrinkRules { at: number; seq: number; alerts: DrinkRuleAlert[] }
+interface DayCount { day: string; count: number }
+interface KeptTrends { signups: DayCount[]; deals: DayCount[]; dealFeedback: { helpful: number; not_helpful: number } }
+interface Leaders {
+  topCities: { city: string; region: string | null; country: string | null; count: number }[];
+  topRestaurants: { restaurant: string; count: number }[];
+}
+interface EmptySearches { market: string; searches: number }
+interface MarketCounts { market: string; total: number; active_deals: number; unique_restaurants: number; stale: number }
+
+/** The kept figure, or the one `read` works out, kept for the loads after this one. */
+async function keptOr<T>(origin: string, { name, maxAgeMs }: { name: string; maxAgeMs: number }, kept: T | null, read: () => Promise<T>, now: number): Promise<T> {
+  if (kept !== null) return kept;
+  const value = await read();
+  keepFigure(origin, name, value, maxAgeMs, now);
+  return value;
+}
+
+/** Past this many changed deals the alerts are read whole: a migration touched the catalogue. */
+const DRINK_RULE_RECHECK_LIMIT = 200;
+
+/**
+ * The live drink deals that break the advertising rules where they run (app/drink-rules.ts). Deals
+ * published before a rule existed, or whose branches moved, are found here.
+ *
+ * Kept with the place in catalog_changes (drizzle/0202) they were read at, so a later load reads
+ * which live deals have changed since, usually none, and checks those.
+ */
+async function readDrinkRuleAlerts(db: CollectedReads, origin: string, kept: KeptDrinkRules | null, now: number): Promise<DrinkRuleAlert[]> {
+  const { name, maxAgeMs } = WORKSPACE_FIGURES.drinkRules;
+  const rulesFor = async (deals: string[], restaurants: string[]) =>
+    (await db.prepare(DRINK_RULE_DEALS_SQL).bind(JSON.stringify(deals), JSON.stringify(restaurants)).all<DrinkRuleRow & { restaurant_id: string | null }>()).results;
+  if (kept) {
+    const { results: changes } = await db.prepare("SELECT entity_type,entity_id,seq FROM catalog_changes WHERE seq>? ORDER BY seq LIMIT ?")
+      .bind(kept.seq, DRINK_RULE_RECHECK_LIMIT + 1).all<{ entity_type: string; entity_id: string; seq: number }>();
+    if (!changes.length) return kept.alerts;
+    if (changes.length <= DRINK_RULE_RECHECK_LIMIT) {
+      const deals = changes.filter((change) => change.entity_type === "deal").map((change) => change.entity_id);
+      const restaurants = changes.filter((change) => change.entity_type === "restaurant").map((change) => change.entity_id);
+      const rows = await rulesFor(deals, restaurants);
+      const checked = new Set([...deals, ...rows.map((row) => row.id)]);
+      const alerts = [...kept.alerts.filter((alert) => !checked.has(alert.id)), ...findDrinkRuleAlerts(rows)];
+      keepFigure(origin, name, { ...kept, seq: changes[changes.length - 1].seq, alerts } satisfies KeptDrinkRules, maxAgeMs, kept.at);
+      return alerts;
+    }
+  }
+  // The place in the log in the same batch as the words, so that nothing can change unseen between them.
+  const [latest, words] = await Promise.all([
+    db.prepare("SELECT COALESCE(MAX(seq),0) seq FROM catalog_changes").first<{ seq: number }>(),
+    db.prepare(DRINK_RULE_WORDS_SQL).all<{ id: string } & Parameters<typeof referencesAlcohol>[0]>(),
+  ]);
+  const drinks = words.results.filter((deal) => referencesAlcohol(deal)).map((deal) => deal.id);
+  const alerts = findDrinkRuleAlerts(drinks.length ? await rulesFor(drinks, []) : []);
+  keepFigure(origin, name, { at: now, seq: Number(latest?.seq) || 0, alerts } satisfies KeptDrinkRules, maxAgeMs, now);
+  return alerts;
+}
+
+/** The review queue, read whole or brought up to date from the deals it lists. */
+async function readReviewQueue(db: CollectedReads, origin: string, kept: KeptQueue | null, counters: string, now: number): Promise<ReviewQueue> {
+  if (kept && kept.counters === counters) return kept.queue;
+  const { name, maxAgeMs } = WORKSPACE_FIGURES.reviewQueue;
+  if (kept) {
+    const { results } = await db.prepare(REVIEW_QUEUE_LISTED_SQL).bind(JSON.stringify(kept.queue.items.map((item) => item.id))).all<ReviewQueueRow>();
+    const queue = recheckReviewQueue(kept.queue, results);
+    if (!reviewQueueRunsLow(queue)) {
+      keepFigure(origin, name, { at: kept.at, counters, queue } satisfies KeptQueue, maxAgeMs, kept.at);
+      return queue;
+    }
+  }
+  const reviewQueueRows = await db.prepare(REVIEW_QUEUE_SQL).all<ReviewQueueRow>();
+  const queue = buildReviewQueue(reviewQueueRows.results || []);
+  keepFigure(origin, name, { at: now, counters, queue } satisfies KeptQueue, maxAgeMs, now);
+  return queue;
+}
+
+/**
+ * Events recorded per day between two moments, whatever their type. product_events is indexed by
+ * type and then time, so this goes through the types there are (a recursive step per type, each a
+ * single index seek) and reads each one's rows in the range. Asked for by time alone it read every
+ * event ever recorded.
+ */
+const EVENT_DAYS_SQL = `WITH RECURSIVE kinds(type) AS (
+    SELECT MIN(type) FROM product_events
+    UNION ALL SELECT (SELECT MIN(e.type) FROM product_events e WHERE e.type>kinds.type) FROM kinds WHERE kinds.type IS NOT NULL
+  )
+  SELECT date(e.created_at) day,COUNT(*) count
+    FROM kinds CROSS JOIN product_events e INDEXED BY idx_product_events_type_created ON e.type=kinds.type AND e.created_at>=?1 AND e.created_at<?2
+   GROUP BY day ORDER BY day`;
+
+/** The last 30 days of recorded activity. A finished day never changes, so those are counted once a day and only today again. */
+async function readEventDays(db: CollectedReads, origin: string, finished: DayCount[] | null, now: number): Promise<DayCount[]> {
+  const day = (offset: number) => new Date(now + offset * 24 * HOUR).toISOString().slice(0, 10);
+  const between = async (from: string, to: string) => (await db.prepare(EVENT_DAYS_SQL).bind(from, to).all<DayCount>()).results;
+  const [past, today] = await Promise.all([
+    keptOr(origin, finishedDays(now), finished, () => between(day(-30), day(0)), now),
+    between(day(0), day(1)),
+  ]);
+  return [...past, ...today];
+}
+const finishedDays = (now: number) => ({ name: `event-days-${new Date(now).toISOString().slice(0, 10)}`, maxAgeMs: 25 * HOUR });
+
+/** The overview's other 30-day lines, and what readers answered to "was this deal right?". */
+const readTrends = (db: CollectedReads, origin: string, kept: KeptTrends | null, now: number) => keptOr(origin, WORKSPACE_FIGURES.trends, kept, async () => {
+  const [signups, deals, dealFeedback] = await Promise.all([
+    db.prepare("SELECT date(created_at) day,COUNT(*) count FROM users WHERE created_at>=datetime('now','-30 days') GROUP BY day ORDER BY day").all<DayCount>(),
+    db.prepare("SELECT date(created_at) day,COUNT(*) count FROM deals WHERE created_at>=datetime('now','-30 days') AND deleted_at IS NULL GROUP BY day ORDER BY day").all<DayCount>(),
+    db.prepare("SELECT COALESCE(SUM(json_extract(properties,'$.helpful')=1),0) helpful,COALESCE(SUM(json_extract(properties,'$.helpful')=0),0) not_helpful FROM product_events WHERE type='deal_feedback'").first<KeptTrends["dealFeedback"]>(),
+  ]);
+  return { signups: signups.results, deals: deals.results, dealFeedback: dealFeedback || { helpful: 0, not_helpful: 0 } };
+}, now);
+
+/**
+ * Top cities and restaurants by live deal count, computed in SQL over the full table rather than
+ * client-side over the capped 500-row deal list: this is exactly the number the Growth tab exists to
+ * watch grow, so deriving it from a page of results would go quietly wrong.
+ *
+ * A brand-wide or national offer has no single place, and a deal with a blank city has none
+ * recorded: both are counted under city '' (the client says "No city recorded" or names the
+ * scope) rather than presented as a city. Grouped with the branch's province/state and country
+ * so two cities sharing a name stay apart and the row can open the inventory filtered to it.
+ */
+const readLeaders = (db: CollectedReads, origin: string, kept: Leaders | null, now: number) => keptOr(origin, WORKSPACE_FIGURES.leaders, kept, async () => {
+  const [cityLeaderboard, restaurantLeaderboard] = await Promise.all([
+    db.prepare(
+      `SELECT CASE WHEN d.location_scope IN ('brand','national') OR TRIM(COALESCE(d.city,''))='' THEN '' ELSE d.city END city,
+              CASE WHEN d.location_scope IN ('brand','national') THEN NULL ELSE l.region END region,
+              CASE WHEN d.location_scope IN ('brand','national') THEN NULL ELSE COALESCE(l.country,r.country) END country,
+              COUNT(*) count
+         FROM deals d LEFT JOIN restaurants r ON r.id=d.restaurant_id LEFT JOIN restaurant_locations l ON l.id=d.location_id
+        WHERE d.status='live' AND d.active=1 AND d.deleted_at IS NULL
+        GROUP BY 1,2,3 ORDER BY count DESC LIMIT 12`,
+    ).all<Leaders["topCities"][number]>(),
+    db.prepare(
+      "SELECT restaurant,COUNT(*) count FROM deals WHERE status='live' AND active=1 AND deleted_at IS NULL GROUP BY restaurant ORDER BY count DESC LIMIT 10",
+    ).all<Leaders["topRestaurants"][number]>(),
+  ]);
+  return { topCities: cityLeaderboard.results, topRestaurants: restaurantLeaderboard.results };
+}, now);
+
+/** Searches of the last 90 days that found nothing, by market. */
+const readEmptySearches = (db: CollectedReads, origin: string, kept: EmptySearches[] | null, now: number) => keptOr(origin, WORKSPACE_FIGURES.emptySearches, kept, async () => (await db.prepare(
+  `SELECT market,COUNT(*) searches FROM product_events
+    WHERE type='search' AND market IS NOT NULL AND json_extract(properties,'$.matches')=0
+      AND created_at>=datetime('now','-90 days')
+    GROUP BY market`,
+).all<EmptySearches>()).results, now);
+
+/** What is waiting in each queue: the numbers beside the sidebar's links. */
+interface Badges {
+  reminders: number; drafts: number; ended: number; missingPhoto: number; restaurantEdits: number; suggestions: number;
+  reports: number; feedback: number; waitlist: number; creatorApplications: number; approvals: number;
+}
+const NO_BADGES: Badges = {
+  reminders: 0, drafts: 0, ended: 0, missingPhoto: 0, restaurantEdits: 0, suggestions: 0, reports: 0, feedback: 0, waitlist: 0,
+  creatorApplications: 0, approvals: 0,
+};
+
+/**
+ * Counted, not taken from the lists, because a load carries only the lists its section shows and the
+ * sidebar is there for all of them. Each count is the start of an index, or a table of dozens of
+ * rows, and one a viewer may not open is not read (docs/ROLES.md).
+ */
+async function readBadges(
+  db: CollectedReads, parts: ReturnType<typeof workspaceParts>,
+  may: { drafts: boolean; edits: boolean; suggestions: boolean; readers: boolean; mail: boolean; finance: boolean; approvals: boolean },
+): Promise<Badges> {
+  const queues = ([
+    ["restaurantEdits", may.edits, "SELECT COUNT(*) FROM deal_change_requests WHERE status='pending'"],
+    ["suggestions", may.suggestions, "SELECT COUNT(*) FROM suggestions WHERE status='pending'"],
+    ["reports", may.readers, "SELECT COUNT(*) FROM reports WHERE status IN ('open','reviewing')"],
+    ["feedback", may.readers, "SELECT COUNT(*) FROM feedback WHERE status IN ('open','reviewing')"],
+    ["waitlist", may.mail, "SELECT COUNT(*) FROM email_consents c WHERE c.status='waitlisted' AND c.id=(SELECT id FROM email_consents WHERE user_id=c.user_id ORDER BY id DESC LIMIT 1)"],
+    ["creatorApplications", may.finance, "SELECT COUNT(*) FROM creator_applications WHERE status='pending'"],
+    ["approvals", may.approvals, "SELECT COUNT(*) FROM owner_approvals WHERE status='pending'"],
+  ] as const satisfies readonly (readonly [keyof Badges, boolean, string])[]).filter(([, allowed]) => allowed);
+  const kept = async (name: "catalogBadges" | "photoBadge", sql: string) =>
+    JSON.parse(parts.reuse(name) ?? parts.keep(name, JSON.stringify(await db.prepare(sql).first<Partial<Badges>>() ?? {}))) as Partial<Badges>;
+  const [catalog, photos, waiting] = await Promise.all([
+    // As many reminders as the overview lists (OPEN_STAFF_REMINDERS_SQL), and no more.
+    kept("catalogBadges", `SELECT (SELECT COUNT(*) FROM (SELECT 1 FROM staff_reminders WHERE status='open' LIMIT 200)) reminders,
+                                  (SELECT COUNT(*) FROM deals WHERE status='draft') drafts,(SELECT COUNT(*) FROM deals WHERE status='expired') ended`),
+    // Of the restaurants the Restaurants tab lists.
+    kept("photoBadge", "SELECT COUNT(*) missingPhoto FROM (SELECT photo_url FROM restaurants ORDER BY name LIMIT 500) WHERE COALESCE(photo_url,'')=''"),
+    queues.length ? db.prepare(`SELECT ${queues.map(([name, , sql]) => `(${sql}) ${name}`).join(",")}`).first<Partial<Badges>>() : Promise.resolve(null),
+  ]);
+  return { ...NO_BADGES, ...catalog, ...(may.drafts ? {} : { reminders: 0, drafts: 0 }), ...photos, ...waiting };
+}
+
+/**
+ * One deal as it is now, to be laid over the lists that hold it: the deal with the other deals of its
+ * restaurant, whose rows carry the restaurant's own fields and saving one deal can change those, and
+ * its draft-review row for as long as it is a draft.
+ */
+async function readChangedDeal(db: CollectedReads, id: string, canWorkDeals: boolean) {
+  const [deals, draft] = await Promise.all([
+    readAdminDeals(db, " AND (d.id=? OR d.restaurant_id=(SELECT restaurant_id FROM deals WHERE id=?))", [id, id]),
+    canWorkDeals ? db.prepare(DRAFT_REVIEW_ONE_SQL).bind(id).first<DraftReviewRow>() : Promise.resolve(null),
+  ]);
+  return { id, deals, draft };
 }
 
 export async function GET(request: Request) {
@@ -868,8 +1126,11 @@ export async function GET(request: Request) {
   const dealRegion = searchParams.get("deal_region")?.trim().slice(0, 40) || "";
   const dealCountry = searchParams.get("deal_country")?.trim().toUpperCase().slice(0, 2) || "";
   const dealPostal = searchParams.get("deal_postal")?.replace(/\s+/g, "").toUpperCase().slice(0, 10) || "";
+  // One deal by its id, for opening the editor on a deal the section on screen has no row for.
+  const dealId = searchParams.get("deal_id")?.trim().slice(0, 200) || "";
   const dealConditions: string[] = [];
   const dealBindings: string[] = [];
+  if (dealId) { dealConditions.push("d.id = ?"); dealBindings.push(dealId); }
   if (dealQ) {
     // A deal's own terms and its restaurant's: public search reads both (buildBases in
     // app/api/deals/route.ts), so a staff member asking why "rotisserie" finds a St-Hubert offer
@@ -892,19 +1153,38 @@ export async function GET(request: Request) {
   // it gets: it runs on every pause in typing, and used to run all forty-odd workspace reads each
   // time to throw everything but the deals away.
   if (dealConditions.length) return Response.json({ deals: await readAdminDeals(db, dealWhere, dealBindings) });
+  // What the section on screen shows, named by the client from the map both sides share
+  // (app/(operator)/admin/workspace-data.ts), or everything when it names nothing. An action on one
+  // deal names that deal as well, and is answered with it instead of the lists it is in. Either
+  // decides only what is read: each part below still checks its own permission.
+  const asked = parseWorkspaceData(searchParams.get("parts"));
+  const wants = (name: WorkspaceData) => asked === null || asked.has(name);
+  const changedDeal = searchParams.get("changed")?.trim().slice(0, 200) || "";
   // Which of the kept parts this load may reuse (workspaceParts). The counters are read on their
   // own, ahead of everything they vouch for.
   const now = Date.now();
-  const parts = workspaceParts(await readChangeCounters(db), now);
+  const origin = new URL(request.url).origin;
+  const counters = await readChangeCounters(db);
+  const parts = workspaceParts(counters, now);
   const wanted = (name: WorkspacePart, allowed: boolean) => allowed && parts.reuse(name) === null;
-  const none = <T,>(): Promise<{ results: T[] }> => Promise.resolve({ results: [] as T[] });
+  const queueCounters = `${counters.get("deals")}.${counters.get("restaurants")}`;
+  // The figures this data centre has already worked out, looked up together so that what has to be
+  // read goes out with everything else below.
+  const figure = <T,>(needed: boolean, { name, maxAgeMs }: { name: string; maxAgeMs: number }) => (needed ? keptFigure<T>(origin, name, maxAgeMs, now) : Promise.resolve(null));
+  const [keptQueue, keptDrinkRules, keptTrends, keptDays, keptLeaders, keptEmptySearches] = await Promise.all([
+    figure<KeptQueue>(wants("reviewQueue") && canWorkDeals, WORKSPACE_FIGURES.reviewQueue),
+    figure<KeptDrinkRules>(wants("drinkRuleAlerts"), WORKSPACE_FIGURES.drinkRules),
+    figure<KeptTrends>(wants("trends"), WORKSPACE_FIGURES.trends),
+    figure<DayCount[]>(wants("trends") && canViewAnalytics, finishedDays(now)),
+    figure<Leaders>(wants("growth") && canSeeEngagement, WORKSPACE_FIGURES.leaders),
+    figure<EmptySearches[]>(wants("coverage"), WORKSPACE_FIGURES.emptySearches),
+  ]);
   const [
     deals,
-    drinkRuleRows,
+    dealNames,
     suggestions,
     users,
     feedback,
-    audit,
     restaurants,
     reports,
     coverage,
@@ -925,48 +1205,41 @@ export async function GET(request: Request) {
     affiliateBalances,
     userPermissions,
     dealTotals,
-    signupTrend,
-    dealTrend,
-    visitTrend,
-    dealFeedback,
     userTotals,
     favoritesTotal,
     engagementTotals,
-    cityLeaderboard,
-    restaurantLeaderboard,
     dealChangeRequests,
   ] = await Promise.all([
-    // The inventory and the drink-rule check over every live deal (app/drink-rules.ts: deals
-    // published before a rule existed, or whose branches moved, are found there), read only when
-    // the kept copies are out of date.
-    wanted("deals", true) ? readAdminDeals(db, "", []) : Promise.resolve(null),
-    wanted("drinkRuleAlerts", true) ? db.prepare(DRINK_RULE_LIVE_SQL).all<DrinkRuleRow & { city: string; emoji: string }>() : none<DrinkRuleRow & { city: string; emoji: string }>(),
-    gated(canModerateSuggestions, () => db.prepare("SELECT * FROM suggestions ORDER BY created_at DESC LIMIT 250").all()),
+    // The inventory, and the same 500 deals by name for the sections that only point at a deal: the
+    // workspace search, a suggestion's possible duplicates, the deal a sponsorship is for.
+    wants("deals") && wanted("deals", true) ? readAdminDeals(db, "", []) : Promise.resolve(null),
+    gated(wants("dealNames") && wanted("dealNames", true), () => db.prepare(
+      `SELECT d.id,d.restaurant,d.title,d.city,d.cuisine,d.status,l.region location_region,COALESCE(l.country,r.country) location_country
+         FROM deals d INDEXED BY idx_deals_inventory ${DEAL_JOINS} WHERE d.deleted_at IS NULL ORDER BY ${DEAL_LIST_ORDER} LIMIT 500`,
+    ).all<Record<string, unknown>>()),
+    gated(wants("suggestions") && canModerateSuggestions, () => db.prepare("SELECT * FROM suggestions ORDER BY created_at DESC LIMIT 250").all()),
     // Hidden accounts are filtered in SQL, not in the client, so a hidden row never reaches a
     // browser that is not allowed to see it. The gate is the owner/admin role rather than a
     // permission: a custom role can be granted manage_users, and the whole point of hiding an
     // account is that holding that permission is not by itself enough to see it.
-    gated(canManageUsers || canManageEmail, () => db.prepare(
+    gated(wants("users") && (canManageUsers || canManageEmail), () => db.prepare(
       `SELECT id,email,name,role,status,hidden,home_postal,alerts_enabled,alert_days,alert_time,language,timezone,country,distance_unit,plan,plan_status,created_at,referred_by,deletion_requested_at FROM users${isAdminPlus ? "" : " WHERE hidden=0"} ORDER BY created_at DESC LIMIT 500`,
     ).all()),
     // Open and reviewing first, so a pile of resolved items can never push live work past the
     // limit. The deal title is for feedback sent from a deal's page; the resolver's name is who to
     // ask about a resolved item.
-    gated(canModerateFeedback, () => db.prepare(
+    gated(wants("feedback") && canModerateFeedback, () => db.prepare(
       `SELECT f.id,f.type,f.message,f.status,f.priority,f.market,f.email,f.page,f.deal_id,f.resolution,f.resolved_at,f.created_at,
               d.title deal_title,d.restaurant deal_restaurant,u.name resolved_by_name
        FROM feedback f LEFT JOIN deals d ON d.id=f.deal_id LEFT JOIN users u ON u.id=f.resolved_by
        ORDER BY CASE f.status WHEN 'open' THEN 0 WHEN 'reviewing' THEN 1 ELSE 2 END,f.created_at DESC LIMIT 100`,
     ).all()),
-    // The Audit log tab pages through GET /api/admin/audit; nothing in the workspace payload
-    // reads the log any more, so it is not sent with every load.
-    Promise.resolve({ results: [] as Record<string, unknown>[] }),
-    wanted("restaurants", true) ? db.prepare("SELECT * FROM restaurants ORDER BY name LIMIT 500").all() : none(),
+    gated(wants("restaurants") && wanted("restaurants", true), () => db.prepare("SELECT * FROM restaurants ORDER BY name LIMIT 500").all()),
     // Each report with the deal it questions and where that is: the reported branch when the reader
     // named one, else the deal's own branch. A brand-wide or national deal with no branch named has
     // no single place, so it gets none rather than its representative branch's city. Open and
     // reviewing come first so completed reports never push live ones past the limit.
-    gated(canModerateFeedback, () => db.prepare(
+    gated(wants("reports") && canModerateFeedback, () => db.prepare(
       `SELECT r.id,r.category,r.notes,r.status,r.priority,r.deal_id,r.location_id,r.source_url,r.resolution,r.resolved_at,r.created_at,
               d.title deal_title,d.restaurant deal_restaurant,d.status deal_status,d.location_scope,
               CASE WHEN r.location_id IS NULL AND d.location_scope IN ('brand','national') THEN NULL ELSE COALESCE(l.city,d.city) END city,
@@ -981,9 +1254,9 @@ export async function GET(request: Request) {
        LEFT JOIN users u ON u.id=r.resolved_by
        ORDER BY CASE r.status WHEN 'open' THEN 0 WHEN 'reviewing' THEN 1 ELSE 2 END,CASE r.priority WHEN 'high' THEN 0 ELSE 1 END,r.created_at DESC LIMIT 100`,
     ).all()),
-    db.prepare("SELECT * FROM market_coverage ORDER BY country,region,market").all<MarketCoverageRow>(),
-    gated(canManageEmail, () => db.prepare("SELECT user_id,email,status,consented_at,revoked_at,policy_version,created_at FROM email_consents ORDER BY created_at DESC LIMIT 250").all()),
-    gated(canManageEmail, () => db.prepare("SELECT email,reason,created_at FROM email_suppressions ORDER BY created_at DESC LIMIT 250").all()),
+    gated(wants("coverage"), () => db.prepare("SELECT * FROM market_coverage ORDER BY country,region,market").all<MarketCoverageRow>()),
+    gated(wants("consents") && canManageEmail, () => db.prepare("SELECT user_id,email,status,consented_at,revoked_at,policy_version,created_at FROM email_consents ORDER BY created_at DESC LIMIT 250").all()),
+    gated(wants("suppressions") && canManageEmail, () => db.prepare("SELECT email,reason,created_at FROM email_suppressions ORDER BY created_at DESC LIMIT 250").all()),
     // The pilot waitlist, oldest request first. created_at is when they actually joined; the
     // autoincrement id breaks ties for two requests landing in the same second. Every place
     // this queue is ordered uses the same pair so the position staff see and the position the
@@ -992,36 +1265,36 @@ export async function GET(request: Request) {
     // joined before duplicate requests were deduped can still carry an older waitlisted row
     // underneath a later pending/confirmed one, and those are not waiting for anything — this
     // matches how consentFor() reads a person's current status.
-    gated(canManageEmail, () => db.prepare(
+    gated(wants("waitlist") && canManageEmail, () => db.prepare(
       `SELECT c.id,c.user_id,c.email,c.language,c.created_at,u.name
        FROM email_consents c LEFT JOIN users u ON u.id=c.user_id
        WHERE c.status='waitlisted'
          AND c.id=(SELECT id FROM email_consents WHERE user_id=c.user_id ORDER BY id DESC LIMIT 1)
        ORDER BY c.created_at,c.id LIMIT 250`,
     ).all<{id:number;user_id:string;email:string;language:string;created_at:string;name:string|null}>()),
-    gated(canManageSponsorships, () => db.prepare("SELECT * FROM sponsorships ORDER BY starts_at DESC LIMIT 100").all()),
-    gated(canManageUsers, () => db.prepare(
+    gated(wants("sponsorships") && canManageSponsorships, () => db.prepare("SELECT * FROM sponsorships ORDER BY starts_at DESC LIMIT 100").all()),
+    gated(wants("restaurantManagers") && canManageUsers, () => db.prepare(
       "SELECT m.*,u.email user_email,u.name user_name FROM restaurant_managers m LEFT JOIN users u ON u.id=m.user_id WHERE m.status<>'revoked' ORDER BY m.created_at DESC LIMIT 250",
     ).all()),
-    gated(canSeeCampaigns, () => db.prepare(
+    gated(wants("campaignVisits") && canSeeCampaigns, () => db.prepare(
       "SELECT json_extract(properties,'$.source') source,json_extract(properties,'$.campaign') campaign,market,COUNT(*) hits,MIN(created_at) first_seen,MAX(created_at) last_seen FROM product_events WHERE type='campaign_visit' GROUP BY source,campaign,market ORDER BY hits DESC LIMIT 200",
     ).all()),
     // The Roles & permissions grid is read by owners and admins (Admin tab) and edited by the
     // owner alone (set_role_permission).
-    gated(isAdminPlus, () => db.prepare("SELECT role,permission FROM role_permissions").all<{role:string;permission:string}>()),
+    gated(wants("rolePermissions") && isAdminPlus, () => db.prepare("SELECT role,permission FROM role_permissions").all<{role:string;permission:string}>()),
     // Sits behind the same gate as the user list itself: it is a per-account attribute, useless
     // without the row it belongs to, and never larger than the number of creator accounts.
-    gated(canManageUsers || canManageFinance, () => db.prepare("SELECT user_id,handle,display_name,status,commission_rate_bps FROM creator_profiles ORDER BY handle").all<{user_id:string;handle:string;display_name:string|null;status:string;commission_rate_bps:number}>()),
+    gated(wants("creatorProfiles") && (canManageUsers || canManageFinance), () => db.prepare("SELECT user_id,handle,display_name,status,commission_rate_bps FROM creator_profiles ORDER BY handle").all<{user_id:string;handle:string;display_name:string|null;status:string;commission_rate_bps:number}>()),
     // Pending first, then the recently decided ones, so the queue reads as work and the rest as
     // history without needing two round trips.
-    gated(canManageFinance, () => db.prepare(
+    gated(wants("creatorApplications") && canManageFinance, () => db.prepare(
       `SELECT id,user_id,email,requested_handle,channel_url,audience,pitch,status,rejection_reason,created_at,reviewed_at
          FROM creator_applications ORDER BY (status='pending') DESC,created_at DESC LIMIT 200`,
     ).all<Record<string,unknown>>()),
     // The payables queue. Undecided first for the same reason. `payout_id` rides along because
     // it is what decides whether a row can still be touched by hand: one a payout is carrying is
     // not staff's to move.
-    gated(canManageFinance, () => db.prepare(
+    gated(wants("creatorCommissions") && canManageFinance, () => db.prepare(
       `SELECT id,handle,invoice_id,gross_amount,currency,rate_bps,commission_amount,status,created_at,paid_at,
               payout_id,approved_at,rejection_reason
          FROM creator_commissions ORDER BY (status='pending') DESC,created_at DESC LIMIT 200`,
@@ -1029,7 +1302,7 @@ export async function GET(request: Request) {
     // Money that has actually left, with the Stripe object behind each row. Newest first: this
     // is a record to check, not a queue to work through — the only thing anyone acts on here is
     // a failure, and those are recent by definition.
-    gated(canManageFinance, () => db.prepare(
+    gated(wants("creatorPayouts") && canManageFinance, () => db.prepare(
       `SELECT id,handle,stripe_account_id,stripe_transfer_id,stripe_payout_id,amount,currency,status,
               commission_count,failure_reason,initiated_by,created_at,paid_at
          FROM creator_payouts ORDER BY created_at DESC LIMIT 200`,
@@ -1037,7 +1310,7 @@ export async function GET(request: Request) {
     // What each affiliate is owed and whether they can be paid it, in one row per currency. The
     // console's payout button needs both halves: an amount, and Stripe's answer about the
     // account it would go to.
-    gated(canManageFinance, () => db.prepare(
+    gated(wants("affiliateBalances") && canManageFinance, () => db.prepare(
       `SELECT c.handle,c.currency,
               COALESCE(SUM(CASE WHEN c.status='approved' AND c.payout_id IS NULL THEN c.commission_amount ELSE 0 END),0) available,
               COALESCE(SUM(CASE WHEN c.status='pending' THEN c.commission_amount ELSE 0 END),0) holding,
@@ -1047,14 +1320,14 @@ export async function GET(request: Request) {
          FROM creator_commissions c LEFT JOIN creator_profiles p ON p.handle=c.handle
         GROUP BY c.handle,c.currency HAVING available>0 OR holding>0 ORDER BY available DESC`,
     ).all<Record<string,unknown>>()),
-    gated(isAdminPlus, () => db.prepare("SELECT user_id,permission FROM user_permissions").all<{user_id:string;permission:string}>()),
+    gated(wants("userPermissions") && isAdminPlus, () => db.prepare("SELECT user_id,permission FROM user_permissions").all<{user_id:string;permission:string}>()),
     // Counted in SQL rather than over `deals.results`, because that list stops at 500 rows —
     // once the catalog outgrows a single page every overview figure would quietly start
     // under-reporting. Every lifecycle status is tallied so the six figures add up to `total`
     // instead of leaving paused and archived deals uncounted, and "stale" uses the same rule
     // the public API applies (only a *verified* deal goes stale; an unverified one is simply
     // unverified, and is already counted as such).
-    db.prepare(
+    wants("dealTotals") && wanted("dealTotals", true) ? db.prepare(
       `SELECT COUNT(*) total,
         COALESCE(SUM(status='live'),0) live,
         COALESCE(SUM(status='draft'),0) draft,
@@ -1066,14 +1339,7 @@ export async function GET(request: Request) {
         COALESCE(SUM(verification_status='stale' OR (verification_status='verified' AND julianday('now')-julianday(verified_at)>30)),0) stale,
         COALESCE(SUM(expires_at IS NOT NULL AND datetime(expires_at)>datetime('now') AND datetime(expires_at)<datetime('now','+7 days')),0) expiring
        FROM deals WHERE deleted_at IS NULL`,
-    ).first<DealTotals>(),
-    // 30-day trend lines for the Overview tab's sparkline cards. One row per day that actually
-    // had activity (not a zero-filled 30-row series) — the client fills the gaps, since that's
-    // simpler than teaching SQLite to generate a calendar of dates it has no native support for.
-    gated(canManageUsers || canViewAnalytics, () => db.prepare("SELECT date(created_at) day,COUNT(*) count FROM users WHERE created_at>=datetime('now','-30 days') GROUP BY day ORDER BY day").all<{day:string;count:number}>()),
-    db.prepare("SELECT date(created_at) day,COUNT(*) count FROM deals WHERE created_at>=datetime('now','-30 days') AND deleted_at IS NULL GROUP BY day ORDER BY day").all<{day:string;count:number}>(),
-    gated(canViewAnalytics, () => db.prepare("SELECT date(created_at) day,COUNT(*) count FROM product_events WHERE created_at>=datetime('now','-30 days') GROUP BY day ORDER BY day").all<{day:string;count:number}>()),
-    db.prepare("SELECT COALESCE(SUM(json_extract(properties,'$.helpful')=1),0) helpful,COALESCE(SUM(json_extract(properties,'$.helpful')=0),0) not_helpful FROM product_events WHERE type='deal_feedback'").first<{helpful:number;not_helpful:number}>(),
+    ).first<DealTotals>() : Promise.resolve(null),
     // Growth tab: subscription mix, counted in SQL for the same reason as dealTotals above — the
     // users list itself is capped at 500 rows. Deliberately excludes users.alerts_enabled: that
     // column is a legacy single-postal toggle (set by app/api/user/route.ts, cleared by
@@ -1084,7 +1350,7 @@ export async function GET(request: Request) {
     // Review's sandbox purchase, is real Pro and is nobody's subscription, so it has a number of its
     // own instead of passing for a customer. Headcounts, not money, so the Growth section's readers
     // (view_analytics) see them too; what anybody paid is in the finance metrics below.
-    gated(canManageUsers || canManageFinance || canViewAnalytics, () => db.prepare(
+    gated(wants("growth") && (canManageUsers || canManageFinance || canViewAnalytics), () => db.prepare(
       `SELECT COUNT(*) total,
         COALESCE(SUM(plan='pro' AND plan_status='active' AND ${paidForPredicate}),0) pro_paying,
         COALESCE(SUM(plan='pro' AND plan_status='active' AND NOT ${paidForPredicate}),0) pro_not_paying,
@@ -1093,7 +1359,7 @@ export async function GET(request: Request) {
         COALESCE(SUM(plan_status='canceled'),0) pro_canceled
        FROM users`,
     ).all<UserTotals>()),
-    gated(canSeeEngagement, () => db.prepare("SELECT COUNT(*) total FROM favorites").all<{total:number}>()),
+    gated(wants("growth") && canSeeEngagement, () => db.prepare("SELECT COUNT(*) total FROM favorites").all<{total:number}>()),
     // The 30-day saves trend and the most-saved list moved to GET /api/admin/growth, which reads
     // them for the range the Growth section asks for (7, 30 or 90 days) instead of on every load.
     // DISTINCT user_id: a person can have several enabled notification_preferences rows (one per
@@ -1101,38 +1367,16 @@ export async function GET(request: Request) {
     // intentionally does NOT dedupe for that reason). This figure answers a different question,
     // "how many people are subscribed", so counting rows here would overstate the audience size
     // for anyone with more than one saved location's alerts turned on.
-    gated(canSeeEngagement, () => db.prepare(
+    gated(wants("growth") && canSeeEngagement, () => db.prepare(
       `SELECT (SELECT COUNT(*) FROM saved_locations WHERE active=1) saved_locations,
               (SELECT COUNT(DISTINCT user_id) FROM notification_preferences WHERE enabled=1) digest_subscribers`,
     ).all<{saved_locations:number;digest_subscribers:number}>()),
     // Lead counts moved to GET /api/admin/growth ("Launch signals"), read when the section opens.
-    // Top cities/restaurants by live deal count, computed in SQL over the full table rather than
-    // client-side over the capped 500-row deal list — the catalog (117+ deals in production as
-    // of this writing) is well under that cap today, but this is exactly the number this tab
-    // exists to watch grow, so deriving it from a page of results would go quietly wrong the
-    // moment it doesn't.
-    //
-    // A brand-wide or national offer has no single place, and a deal with a blank city has none
-    // recorded: both are counted under city '' (the client says "No city recorded" or names the
-    // scope) rather than presented as a city. Grouped with the branch's province/state and country
-    // so two cities sharing a name stay apart and the row can open the inventory filtered to it.
-    gated(canSeeEngagement, () => db.prepare(
-      `SELECT CASE WHEN d.location_scope IN ('brand','national') OR TRIM(COALESCE(d.city,''))='' THEN '' ELSE d.city END city,
-              CASE WHEN d.location_scope IN ('brand','national') THEN NULL ELSE l.region END region,
-              CASE WHEN d.location_scope IN ('brand','national') THEN NULL ELSE COALESCE(l.country,r.country) END country,
-              COUNT(*) count
-         FROM deals d LEFT JOIN restaurants r ON r.id=d.restaurant_id LEFT JOIN restaurant_locations l ON l.id=d.location_id
-        WHERE d.status='live' AND d.active=1 AND d.deleted_at IS NULL
-        GROUP BY 1,2,3 ORDER BY count DESC LIMIT 12`,
-    ).all<{city:string;region:string|null;country:string|null;count:number}>()),
-    gated(canSeeEngagement, () => db.prepare(
-      "SELECT restaurant,COUNT(*) count FROM deals WHERE status='live' AND active=1 AND deleted_at IS NULL GROUP BY restaurant ORDER BY count DESC LIMIT 10",
-    ).all<{restaurant:string;count:number}>()),
     // Restaurant managers' edits waiting for staff, oldest first, each beside what the deal says
     // now: the reviewer judges the change against the live listing, and `previous` (the deal when
     // the edit was made) shows whether staff changed it in the meantime. Approving one writes deal
     // content, so it is read for the same grant that can.
-    gated(canCreateDeals, () => db.prepare(
+    gated(wants("dealChangeRequests") && canCreateDeals, () => db.prepare(
       `SELECT c.id,c.deal_id,c.restaurant_id,c.title,c.price,c.schedule,c.description,c.terms,c.previous,c.created_at,
               d.title current_title,d.price current_price,d.schedule current_schedule,d.description current_description,d.terms current_terms,
               d.status deal_status,d.city,r.name restaurant_name,u.email requester_email,u.name requester_name
@@ -1144,75 +1388,67 @@ export async function GET(request: Request) {
         ORDER BY c.created_at,c.id LIMIT 100`,
     ).all()),
   ]);
-  const [emptySearchMarkets, marketCounts] = await Promise.all([db.prepare(
-    `SELECT market,COUNT(*) searches FROM product_events
-      WHERE type='search' AND market IS NOT NULL AND json_extract(properties,'$.matches')=0
-        AND created_at>=datetime('now','-90 days')
-      GROUP BY market`,
-  ).all<{ market: string; searches: number }>(),
-    // Each launch market's counts over the whole catalog, not the 500 loaded deals, so they do
-    // not quietly undercount once the catalog outgrows one page.
-    db.prepare(
-      `SELECT m.market,COUNT(d.id) total,
-              COALESCE(SUM(d.status='live' AND d.active=1),0) active_deals,
-              COUNT(DISTINCT COALESCE(d.restaurant_id,d.restaurant)) unique_restaurants,
-              COALESCE(SUM(d.verification_status='stale' OR (d.verification_status='verified' AND julianday('now')-julianday(d.verified_at)>30)),0) stale
-         FROM market_coverage m
-         LEFT JOIN deals d ON d.deleted_at IS NULL AND (d.city=m.market OR (m.market='Ottawa–Gatineau' AND d.city IN ('Ottawa','Gatineau')))
-        GROUP BY m.market`,
-    ).all<{ market: string; total: number; active_deals: number; unique_restaurants: number; stale: number }>(),
-  ]);
-  // Searches in this market that came back with nothing. The field has been on every coverage row
-  // since the table was added and has been hard-coded to 0 the whole time, because until searches
-  // were recorded there was no honest way to fill it. A market whose deal count looks healthy and
-  // whose empty-search count is climbing is one where the catalog has the wrong deals, not too
-  // few - which is a different problem with a different fix, and was invisible before.
-  const emptySearchesByMarket = new Map((emptySearchMarkets.results || []).map((row) => [row.market, row.searches]));
-  const countsByMarket = new Map((marketCounts.results || []).map((row) => [row.market, row]));
-  const coverageRows = coverage.results.map((market) => {
-    const counts = countsByMarket.get(market.market);
-    const total = counts?.total || 0;
-    return {...market,id:market.market,active_deals:counts?.active_deals || 0,unique_restaurants:counts?.unique_restaurants || 0,stale_percent:total ? Math.round((counts?.stale || 0) / total * 100) : 0,zero_result_searches:emptySearchesByMarket.get(market.market) || 0};
-  });
   // Their own queries, run outside the positional Promise.all above — see buildCreatorRoster for
   // why. The roster is gated whole because every column in it is either a person or their money;
   // the metrics block gates itself, since its deal and search halves are anonymous.
-  const [creatorRoster, metrics, settings, reviewQueueRows, staffReminders, draftReview, approvals, staffDirectory, coverageTree] = await Promise.all([
-    canManageFinance ? buildCreatorRoster(db) : Promise.resolve([]),
-    canManageFinance ? buildGrowthMetrics(db, canManageFinance) : Promise.resolve(null),
+  const [creatorRoster, metrics, settings, trends, eventDays, leaders, emptySearches, marketCounts, reviewQueue, drinkRules, staffReminders, draftReview, approvals, staffDirectory, coverageTree, badges, changed] = await Promise.all([
+    wants("creatorRoster") && canManageFinance ? buildCreatorRoster(db) : Promise.resolve([]),
+    wants("metrics") && canManageFinance ? buildGrowthMetrics(db, canManageFinance) : Promise.resolve(null),
     // Read for anyone who can open the workspace, written only by manage_users. A switch whose
     // state is invisible to half the staff is one somebody flips twice.
-    readSettings(),
+    wants("settings") ? readSettings() : Promise.resolve(null),
+    // The overview's 30-day lines: one row per day that actually had activity (not a zero-filled
+    // 30-row series) — the client fills the gaps, since that's simpler than teaching SQLite to
+    // generate a calendar of dates it has no native support for.
+    wants("trends") ? readTrends(db, origin, keptTrends, now) : Promise.resolve(null),
+    wants("trends") && canViewAnalytics ? readEventDays(db, origin, keptDays, now) : Promise.resolve([]),
+    wants("growth") && canSeeEngagement ? readLeaders(db, origin, keptLeaders, now) : Promise.resolve(null),
+    wants("coverage") ? readEmptySearches(db, origin, keptEmptySearches, now) : Promise.resolve([]),
+    // Each launch market's counts over the whole catalog, not the 500 loaded deals, so they do
+    // not quietly undercount once the catalog outgrows one page. One pass over the deals, each
+    // finding its market: CROSS JOIN keeps it that way round, where the markets first meant reading
+    // the whole catalogue once per market. A market with no deals has no row here, and counts zero.
+    gated(wants("coverage") && wanted("coverageCounts", true), () => db.prepare(
+      `SELECT m.market,COUNT(*) total,
+              COALESCE(SUM(d.status='live' AND d.active=1),0) active_deals,
+              COUNT(DISTINCT COALESCE(d.restaurant_id,d.restaurant)) unique_restaurants,
+              COALESCE(SUM(d.verification_status='stale' OR (d.verification_status='verified' AND julianday('now')-julianday(d.verified_at)>30)),0) stale
+         FROM deals d CROSS JOIN market_coverage m
+           ON m.market=d.city OR (m.market='Ottawa–Gatineau' AND d.city IN ('Ottawa','Gatineau'))
+        WHERE d.deleted_at IS NULL
+        GROUP BY m.market`,
+    ).all<MarketCounts>()),
     // What to check next, read across the whole catalog rather than the 500 rows above, and ranked
     // in app/review-queue.ts. Anonymous counts only: no favorite or click names its user here.
-    gated(wanted("reviewQueue", canWorkDeals), () => db.prepare(REVIEW_QUEUE_SQL).all<ReviewQueueRow>()),
+    wants("reviewQueue") && canWorkDeals ? readReviewQueue(db, origin, keptQueue, queueCounters, now) : Promise.resolve(buildReviewQueue([])),
+    wants("drinkRuleAlerts") ? readDrinkRuleAlerts(db, origin, keptDrinkRules, now) : Promise.resolve([]),
     // Deals to renew or confirm, opened daily by the Worker's cron (app/staff-reminders.ts). Read for
     // everyone in the workspace; marking one done is verify_deals'.
-    gated(wanted("staffReminders", canWorkDeals), () => db.prepare(OPEN_STAFF_REMINDERS_SQL).all<StaffReminder>()),
+    gated(wants("staffReminders") && wanted("staffReminders", canWorkDeals), () => db.prepare(OPEN_STAFF_REMINDERS_SQL).all<StaffReminder>()),
     // Every draft with the source note it was written from, for the draft review screen
     // (app/draft-review.ts). Internal notes are already in the deal list above for the same readers.
-    gated(wanted("draftReview", canWorkDeals), () => db.prepare(DRAFT_REVIEW_SQL).all<DraftReviewRow>()),
+    gated(wants("draftReview") && wanted("draftReview", canWorkDeals), () => db.prepare(DRAFT_REVIEW_SQL).all<DraftReviewRow>()),
     // Requests for an owner's authorization: the owner sees every pending one and the recent
     // decisions; anyone else sees only their own.
-    db.prepare(
+    gated(wants("approvals"), () => db.prepare(
       `SELECT a.id,a.action,a.summary,a.requested_by,a.requested_role,a.reason,a.status,a.decided_by,a.decision_note,a.decided_at,a.result,a.created_at,
               u.name requester_name,u.email requester_email,d.name decider_name
          FROM owner_approvals a LEFT JOIN users u ON u.id=a.requested_by LEFT JOIN users d ON d.id=a.decided_by
         ${isOwner ? "" : "WHERE a.requested_by=?"}
         ORDER BY (a.status='pending') DESC,a.created_at DESC LIMIT 100`,
-    ).bind(...(isOwner ? [] : [current.userId])).all<Record<string, unknown>>(),
+    ).bind(...(isOwner ? [] : [current.userId])).all<Record<string, unknown>>()),
     // The staff directory: everyone who can open this workspace, with their role. Names and roles
     // only - addresses are for the people who manage accounts (the Users tab).
-    db.prepare(
+    gated(wants("staffDirectory"), () => db.prepare(
       `SELECT id,name,role,${canManageUsers ? "email," : ""}created_at FROM users
         WHERE status='active' AND hidden=0 AND role NOT IN ('user','creator','restaurant')
         ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'supervisor' THEN 2 ELSE 3 END,name LIMIT 300`,
-    ).all<Record<string, unknown>>(),
+    ).all<Record<string, unknown>>()),
     // Market coverage as a hierarchy: country, province or state, city, postal area (the first
     // three characters of a Canadian code, the first three digits of a US ZIP). Read from each
     // deal's own branch, so a chain's brand-wide or national offer - which has no single place -
     // is counted separately instead of being filed under whichever branch happens to be primary.
-    gated(wanted("coverageTree", canWorkDeals || canViewAnalytics), () => db.prepare(
+    gated(wants("coverageTree") && wanted("coverageTree", canWorkDeals || canViewAnalytics), () => db.prepare(
       `SELECT COALESCE(l.country,r.country,'') country,COALESCE(l.region,'') region,d.city city,
               UPPER(SUBSTR(REPLACE(COALESCE(l.full_postal,l.postal_prefix,''),' ',''),1,3)) postal_area,
               COUNT(*) deals,
@@ -1225,22 +1461,45 @@ export async function GET(request: Request) {
           AND d.status IN ('live','draft','scheduled','paused')
         GROUP BY 1,2,3,4 ORDER BY 1,2,3,4 LIMIT 2000`,
     ).all<{ country: string; region: string; city: string; postal_area: string; deals: number; live: number; drafts: number; restaurants: number; stale: number }>()),
+    // The numbers beside the sidebar's links, for the queues this viewer can open.
+    readBadges(db, parts, {
+      drafts: canWorkDeals, edits: canCreateDeals, suggestions: canModerateSuggestions, readers: canModerateFeedback,
+      mail: canManageEmail, finance: canManageFinance, approvals: isOwner,
+    }),
+    changedDeal ? readChangedDeal(db, changedDeal, canWorkDeals) : Promise.resolve(undefined),
   ]);
   // The kept parts go in as strings - the one this load read and serialised, or the one kept from
   // an earlier load (workspaceParts) - and the rest is serialised around them: their keys are left
   // out below and spliced in front. A viewer who may not see a part gets its empty shape.
-  const part = (name: WorkspacePart, allowed: boolean, empty: unknown, build: () => unknown): string =>
-    !allowed ? JSON.stringify(empty) : parts.reuse(name) ?? parts.keep(name, JSON.stringify(build()));
-  const dealsJson = part("deals", true, [], () => deals || []);
-  const drinkRuleAlertsJson = part("drinkRuleAlerts", true, [], () => buildDrinkRuleAlerts(drinkRuleRows.results || []));
-  const draftReviewJson = part("draftReview", canWorkDeals, [], () => draftReview.results || []);
-  const reviewQueueJson = part("reviewQueue", canWorkDeals, buildReviewQueue([]), () => buildReviewQueue(reviewQueueRows.results || []));
-  const restaurantsJson = part("restaurants", true, [], () => restaurants.results || []);
-  const staffRemindersJson = part("staffReminders", canWorkDeals, [], () => staffReminders.results || []);
-  const coverageTreeJson = part("coverageTree", canWorkDeals || canViewAnalytics, [], () => coverageTree.results || []);
-  const rest = JSON.stringify({
-    currentUser: { id: current.userId, role: current.role, name: current.displayName, email: current.email, permissions: Array.from(current.permissions) },
-    dealTotals,
+  const spliced: string[] = [];
+  const splice = (name: WorkspacePart & WorkspaceData, allowed: boolean, empty: unknown, build: () => unknown) => {
+    if (wants(name)) spliced.push(`"${name}":${allowed ? parts.reuse(name) ?? parts.keep(name, JSON.stringify(build())) : JSON.stringify(empty)},`);
+  };
+  splice("deals", true, [], () => deals || []);
+  splice("dealNames", true, [], () => dealNames.results || []);
+  splice("dealTotals", true, null, () => dealTotals);
+  splice("draftReview", canWorkDeals, [], () => draftReview.results || []);
+  splice("restaurants", true, [], () => restaurants.results || []);
+  splice("staffReminders", canWorkDeals, [], () => staffReminders.results || []);
+  splice("coverageTree", canWorkDeals || canViewAnalytics, [], () => coverageTree.results || []);
+  // Searches in this market that came back with nothing. The field has been on every coverage row
+  // since the table was added and has been hard-coded to 0 the whole time, because until searches
+  // were recorded there was no honest way to fill it. A market whose deal count looks healthy and
+  // whose empty-search count is climbing is one where the catalog has the wrong deals, not too
+  // few - which is a different problem with a different fix, and was invisible before.
+  const emptySearchesByMarket = new Map(emptySearches.map((row) => [row.market, row.searches]));
+  const countsKept = wants("coverage") ? parts.reuse("coverageCounts") ?? parts.keep("coverageCounts", JSON.stringify(marketCounts.results)) : "[]";
+  const countsByMarket = new Map((JSON.parse(countsKept) as MarketCounts[]).map((row) => [row.market, row]));
+  const coverageRows = coverage.results.map((market) => {
+    const counts = countsByMarket.get(market.market);
+    const total = counts?.total || 0;
+    return {...market,id:market.market,active_deals:counts?.active_deals || 0,unique_restaurants:counts?.unique_restaurants || 0,stale_percent:total ? Math.round((counts?.stale || 0) / total * 100) : 0,zero_result_searches:emptySearchesByMarket.get(market.market) || 0};
+  });
+  // Everything else a section can ask for. What this load was not asked for was not read, and is
+  // left out of the answer, so that the client can tell "none" from "not loaded".
+  const sections: Partial<Record<WorkspaceData, unknown>> = {
+    reviewQueue,
+    drinkRuleAlerts: listDrinkRuleAlerts(drinkRules),
     approvals: approvals.results || [],
     staffDirectory: staffDirectory.results || [],
     suggestions: suggestions.results,
@@ -1248,7 +1507,6 @@ export async function GET(request: Request) {
     // addresses, so the owner's address never has to be in the browser bundle to draw the lock.
     users: (users.results as { email?: string | null }[]).map((row) => ({ ...row, isProtected: isProtectedOwner(row.email) })),
     feedback: feedback.results,
-    audit: audit.results,
     reports: reports.results,
     coverage: coverageRows,
     consents: consents.results,
@@ -1268,14 +1526,11 @@ export async function GET(request: Request) {
     creatorRoster,
     metrics,
     settings,
-    // The labels and defaults live beside the switches in app/settings.ts, so the workspace renders
-    // whatever is defined there without a matching edit here.
-    settingDefinitions: Object.entries(SETTINGS).map(([key, definition]) => ({ key, label: definition.label })),
     trends: {
-      signups: signupTrend.results,
-      deals: dealTrend.results,
-      visits: visitTrend.results,
-      dealFeedback: dealFeedback || { helpful: 0, not_helpful: 0 },
+      signups: canManageUsers || canViewAnalytics ? trends?.signups || [] : [],
+      deals: trends?.deals || [],
+      visits: eventDays,
+      dealFeedback: trends?.dealFeedback || { helpful: 0, not_helpful: 0 },
     },
     growth: {
       users: userTotals.results[0] || { total: 0, pro_paying: 0, pro_not_paying: 0, pro_trialing: 0, pro_past_due: 0, pro_canceled: 0 },
@@ -1283,9 +1538,18 @@ export async function GET(request: Request) {
         total: favoritesTotal.results[0]?.total || 0,
       },
       engagement: engagementTotals.results[0] || { saved_locations: 0, digest_subscribers: 0 },
-      topCities: cityLeaderboard.results,
-      topRestaurants: restaurantLeaderboard.results,
+      topCities: leaders?.topCities || [],
+      topRestaurants: leaders?.topRestaurants || [],
     },
+  };
+  const rest = JSON.stringify({
+    currentUser: { id: current.userId, role: current.role, name: current.displayName, email: current.email, permissions: Array.from(current.permissions) },
+    badges,
+    changed,
+    ...Object.fromEntries(Object.entries(sections).filter(([name]) => wants(name as WorkspaceData))),
+    // The labels and defaults live beside the switches in app/settings.ts, so the workspace renders
+    // whatever is defined there without a matching edit here.
+    settingDefinitions: Object.entries(SETTINGS).map(([key, definition]) => ({ key, label: definition.label })),
     // Which services are configured is the developer's business (Developer tab). Whoever runs the
     // mailing list still needs to know whether an invitation can go out right now, so that one
     // yes/no travels without the list of what is missing.
@@ -1299,7 +1563,7 @@ export async function GET(request: Request) {
         }
       : { deliveryReady: canManageEmail ? pilotGatesOpen() : false },
   });
-  return new Response(`{"deals":${dealsJson},"drinkRuleAlerts":${drinkRuleAlertsJson},"draftReview":${draftReviewJson},"reviewQueue":${reviewQueueJson},"restaurants":${restaurantsJson},"staffReminders":${staffRemindersJson},"coverageTree":${coverageTreeJson},${rest.slice(1)}`, {
+  return new Response(`{${spliced.join("")}${rest.slice(1)}`, {
     headers: { "content-type": "application/json" },
   });
 }
@@ -1321,8 +1585,8 @@ export async function POST(request: Request) {
   if (!signedIn) return apiError(401,"AUTH_REQUIRED","Sign in required.");
   if (!canAdminister(signedIn)) return apiError(403,"ADMIN_REQUIRED","Administrative access required.");
   if (!(await requireSameOrigin(request))) return apiError(403,"INVALID_ORIGIN","This request could not be verified.");
-  // No copy to forget before the writes: the reload that follows every action reads the change
-  // counters its writes move, and rebuilds the parts built from those tables (workspaceParts).
+  // No copy to forget before the writes: the load that follows every action reads the change counters
+  // its writes move, and rebuilds the parts it asks for that are built from those tables (workspaceParts).
   const current = signedIn;
   let b:AdminActionBody;
   try { b = await readJson<AdminActionBody>(request,64_000); } catch { return apiError(400,"INVALID_REQUEST","The administrative request is invalid."); }
@@ -1879,10 +2143,11 @@ async function performAction(current: AppUser, b: AdminActionBody, origin: strin
     if (invalid) return invalid;
     targetId = cleanText(b.city,100);
     const status = String(b.status);
-    const changed = await env.DB.prepare("UPDATE deals SET status=?,active=0,updated_at=CURRENT_TIMESTAMP WHERE city=? AND deleted_at IS NULL AND status<>?")
+    // Counted from the rows it answers with: meta.changes also counts what the triggers on deals write.
+    const { results: changed } = await env.DB.prepare("UPDATE deals SET status=?,active=0,updated_at=CURRENT_TIMESTAMP WHERE city=? AND deleted_at IS NULL AND status<>? RETURNING id")
       .bind(status, targetId, status)
-      .run();
-    auditDetails.changed = changed.meta?.changes ?? null;
+      .all<{ id: string }>();
+    auditDetails.changed = changed.length;
   } else if (b.action === "publish_drafts" || b.action === "archive_drafts") {
     // The draft review screen's batch decisions (app/draft-review.ts). Publishing is verifying and
     // going live at once, so it needs both grants; the table holds publish_deals and this checks
@@ -1906,7 +2171,7 @@ async function performAction(current: AppUser, b: AdminActionBody, origin: strin
       const [, archived] = await env.DB.batch([
         audit(ids,"lifecycle","archived",null),
         env.DB.prepare(DRAFT_ARCHIVE_SQL).bind(JSON.stringify(ids)),
-        env.DB.prepare(CLEAR_STAFF_REMINDERS_SQL),
+        env.DB.prepare(CLEAR_REMINDERS_OF_DEALS_SQL).bind(JSON.stringify(ids)),
       ]);
       const count = archived.results?.length || 0;
       return Response.json({ ok: true, id: requestId, done: count, skipped: [], warning: count < ids.length ? `${ids.length - count} were no longer drafts and were left alone.` : null });
@@ -1925,7 +2190,7 @@ async function performAction(current: AppUser, b: AdminActionBody, origin: strin
       env.DB.prepare(DRAFT_VERIFY_EVENTS_SQL).bind(current.userId,cleanText(b.notes,500) || "Verified in draft review",JSON.stringify(ids)),
       env.DB.prepare(DRAFT_CONFIRM_LOCATIONS_SQL).bind(JSON.stringify(ids)),
       env.DB.prepare(DRAFT_PUBLISH_SQL).bind(JSON.stringify(ids)),
-      env.DB.prepare(CLEAR_STAFF_REMINDERS_SQL),
+      env.DB.prepare(CLEAR_REMINDERS_OF_DEALS_SQL).bind(JSON.stringify(ids)),
     ];
     const results = await env.DB.batch(writes);
     const count = results[writes.length - 2].results?.length || 0;

@@ -39,7 +39,8 @@ import { CURRENCY, appOnly, displayPromoCode, marketOf, parseRedemption, type Re
 import { regionName } from "../../../region-names";
 import { referencesAlcohol } from "../../../alcohol";
 import { drinkJurisdiction } from "../../../drink-rules";
-import { MIN_CITY_RESTAURANTS, cachedCityDeals, cityGuideOrIndex, cityPath, citySlug, guidePlacement, restaurantCount, type CityKey } from "../../../city-pages";
+import { cityGuide, cityGuideOrIndex, cityPath, guidePlacement, type CityKey } from "../../../city-pages";
+import { deployEntry } from "../../../deploy-lists";
 
 // The catalog key for each way of redeeming an offer (messages: redemption.*).
 const METHOD_KEY: Record<RedemptionMethod, "methodInStore" | "methodApp" | "methodOnline" | "methodCode"> = {
@@ -235,7 +236,9 @@ interface SimilarDealRow {
 // and a retired deal keeps its page.
 //
 // The EXISTS reads idx_locations_restaurant_region (restaurant_id, region, city, address) and stops
-// at the restaurant's first other branch.
+// at the restaurant's first other branch. It is not asked of a deal with no branch of its own, whose
+// title names no city either way (titleCity): no branch is "other than" none, so it read all 10,482
+// of McDonald's to answer 0, on every view of a national deal.
 //
 // A duplicate listing folded into another keeps its row, archived, with a deal_aliases row naming
 // the one kept. Its old address then matches both rows, and a bare LIMIT 1 took whichever SQLite
@@ -247,7 +250,7 @@ const getDeal = cache(async (slug:string) => {
   return env.DB.prepare(`SELECT d.*,${dealPageVisibility} page_visibility,CASE WHEN d.slug=? OR d.id=? THEN 0 ELSE 1 END via_alias,${dealRemovedAfterPublic} removed_after_public,r.name canonical_restaurant,r.website restaurant_website,r.is_chain,r.hidden_gem,r.photo_url restaurant_photo_url,r.logo_url restaurant_logo_url,r.gallery restaurant_gallery,r.country restaurant_country,r.footprint restaurant_footprint,r.locator_url restaurant_locator_url,l.id branch_id,l.address branch_address,l.city branch_city,l.region,l.country,l.phone,l.official_url,l.timezone,l.latitude,l.longitude,l.geo_precision branch_geo_precision,
     (SELECT group_concat(t.locale) FROM deal_translations t WHERE t.deal_id=d.id AND t.title IS NOT NULL) translated_locales,
     ${underReviewSql("d")} under_review,
-    EXISTS(SELECT 1 FROM restaurant_locations x WHERE x.restaurant_id=d.restaurant_id AND x.id<>l.id AND x.status='operating') other_branches
+    CASE WHEN l.id IS NULL THEN 0 ELSE EXISTS(SELECT 1 FROM restaurant_locations x WHERE x.restaurant_id=d.restaurant_id AND x.id<>l.id AND x.status='operating') END other_branches
     FROM deals d LEFT JOIN restaurants r ON r.id=d.restaurant_id LEFT JOIN restaurant_locations l ON l.id=d.location_id
     WHERE d.slug=? OR d.id=? OR d.id IN (SELECT canonical_deal_id FROM deal_aliases WHERE alias_id=? OR alias_id IN (SELECT id FROM deals WHERE slug=?))
     ORDER BY CASE WHEN ${publicDealPredicate} THEN 0 ELSE 1 END, via_alias LIMIT 1`).bind(slug,slug,slug,slug,slug,slug).first<DealDetailRow>();
@@ -512,7 +515,7 @@ export default async function DealPage({params,searchParams}:{params:Promise<{sl
   // goes to its city's guide (or the guides index) instead of a 404. A draft or scheduled deal that
   // was deleted never had a page, and falls through to the 404 below with every other hidden one.
   if (deal?.removed_after_public) {
-    permanentRedirect(`/en${await cityGuideOrIndex(env.DB, deal.branch_city ? { name: deal.branch_city, region: deal.region, country: deal.country } : { name: deal.city })}`);
+    permanentRedirect(`/en${await cityGuideOrIndex(env, deal.branch_city ? { name: deal.branch_city, region: deal.region, country: deal.country } : { name: deal.city })}`);
   }
   // Drafts, deals scheduled for later and deleted ones answer exactly as a slug that never existed
   // does. They used to render in full - price, hours, address, "Last verified" - under a banner
@@ -616,7 +619,8 @@ export default async function DealPage({params,searchParams}:{params:Promise<{sl
     env.DB.prepare("SELECT status,method,source_url,verified_at,notes FROM verification_events WHERE deal_id=? ORDER BY verified_at DESC LIMIT ?").bind(deal.id,CHECKS_READ).all<VerificationEventRow>(),
     env.DB.prepare("SELECT id,name,original_price,discounted_price FROM deal_items WHERE deal_id=? ORDER BY sort_order,id").bind(deal.id).all<DealItemRow>(),
     // Other restaurants running the same kind of deal - see app/similar-deals.ts for what counts.
-    env.DB.prepare(similarQuery.sql).bind(...similarQuery.params).all<SimilarDealRow>(),
+    // Every deal nearby has to be read to choose them, so they are the ones the deploy chose.
+    deployEntry(env, "similar", deal.id, async (db) => (await db.prepare(similarQuery.sql).bind(...similarQuery.params).all<SimilarDealRow>()).results),
     // The rest of the week at this address.
     //
     // A venue running a different special every night had them scattered: each night is its own
@@ -658,11 +662,11 @@ export default async function DealPage({params,searchParams}:{params:Promise<{sl
     brandWide && deal.location_id
       ? env.DB.prepare(`${BRANCH_SELECT} WHERE l.id=? AND l.status='operating'`).bind(deal.location_id).first<DealLocationDetailRow>()
       : null,
-    // The city guide's deals, for the deal's links into it: the guide and the topic pages that list
-    // this offer. Without them a guide was reached only from the index and the footer, and a deal
-    // page - where most readers arriving from search land - led nowhere near it. Read only for a
-    // deal that can be in one, and never for a retired one, which a guide never lists.
-    !unavailable && guideCity ? cachedCityDeals(env.DB, guideCity) : null,
+    // The city's guide and its deals, for the deal's links into it: the guide and the topic pages
+    // that list this offer. Without them a guide was reached only from the index and the footer, and
+    // a deal page - where most readers arriving from search land - led nowhere near it. Read only for
+    // a deal that can be in one, and never for a retired one, which a guide never lists.
+    !unavailable && guideCity ? cityGuide(env, guideCity) : null,
   ]);
   // A postal code in a state this offer does not reach would otherwise render a location section
   // with nothing in it — the reader's own ZIP turning a working page into an empty one. Fall back to
@@ -827,10 +831,10 @@ export default async function DealPage({params,searchParams}:{params:Promise<{sl
   // whatever it was: "$5 off burgers" went out as a $5 offer, a "$5+ purchase" threshold as the
   // price of free chili. offerPrice (app/deal-meta.ts) says when a figure really is the price.
   const numericPrice = offerPrice(deal.price);
-  // A city with too few restaurants in it has no guide to link to (app/city-pages.ts).
-  const guideSlug = guideCity && guide && restaurantCount(guide) >= MIN_CITY_RESTAURANTS ? citySlug(guideCity.name, guideCity.region) : null;
-  const placement = guideCity && guide && guideSlug ? guidePlacement(guide, deal) : null;
-  const guideAt = guideSlug ? { slug: guideSlug } : null;
+  // A city with too few restaurants in it has no guide to link to (app/city-pages.ts). A deal
+  // published since the last deploy is in no guide until the next one, and links to none.
+  const guideAt = guide?.city ?? null;
+  const placement = guide ? guidePlacement(guide.deals, deal) : null;
   const restaurantName = deal.canonical_restaurant || deal.restaurant;
   const restaurantSite = safeHref(deal.restaurant_website);
   // A pin only when the branch was placed at its door. A city-centre stand-in is a point in a park
@@ -869,8 +873,8 @@ export default async function DealPage({params,searchParams}:{params:Promise<{sl
   // to the home page, so a breadcrumb through it pointed at Home twice. A national deal has no city
   // and goes straight under Home. Never the ?return= the reader came in with: the breadcrumb is the
   // page's account of where it sits, and it was a different one per visitor.
-  const cityStep = guideCity && guideAt
-    ? { name: `${guideCity.name} deals`, item: new URL(`/en${cityPath(guideAt)}`, base).toString() }
+  const cityStep = guideAt
+    ? { name: `${guideAt.name} deals`, item: new URL(`/en${cityPath(guideAt)}`, base).toString() }
     : national || !deal.city ? null : { name: "Deals by city", item: new URL("/en/cities", base).toString() };
   const breadcrumbJsonLd = {
     "@context": "https://schema.org",
@@ -1003,12 +1007,12 @@ export default async function DealPage({params,searchParams}:{params:Promise<{sl
     {/* The guide is English in every locale (app/[locale]/cities), so its links name their pages
         in English and say so. Plain links to the /en address, not ChromeLinks: a ChromeLink adds
         the reader's locale, and /fr/cities/... is only a redirect to the page these mean. */}
-    {placement && guideCity && guideAt && (
+    {placement && guideAt && (
       <section className="deal-guide">
-        <h2>{t("guideHeading",{city:guideCity.name})}</h2>
+        <h2>{t("guideHeading",{city:guideAt.name})}</h2>
         <ul className="city-topics" lang="en">
-          <li><a href={`/en${cityPath(guideAt)}`} hrefLang="en">{`${guideCity.name} guide`}</a></li>
-          {placement.topics.map((topic) => <li key={topic.slug}><a href={`/en${cityPath(guideAt, topic.slug)}`} hrefLang="en">{`${guideCity.name} ${topic.label}`}</a></li>)}
+          <li><a href={`/en${cityPath(guideAt)}`} hrefLang="en">{`${guideAt.name} guide`}</a></li>
+          {placement.topics.map((topic) => <li key={topic.slug}><a href={`/en${cityPath(guideAt, topic.slug)}`} hrefLang="en">{`${guideAt.name} ${topic.label}`}</a></li>)}
         </ul>
       </section>
     )}
@@ -1016,6 +1020,6 @@ export default async function DealPage({params,searchParams}:{params:Promise<{sl
         so the heading no longer has to be worked out from what came back. The city is the
         page's own for every item, so the meta line gives the schedule instead: when you could
         go is the next thing to decide between two wing nights. */}
-    {!!similar.results.length && <section><h2>{t("similarOffers")}</h2><div className="similar-deals">{similar.results.map((item) => <ChromeLink key={item.id} href={`/${locale}/deals/${encodeURIComponent(item.slug || item.id)}`}><span aria-hidden="true">{item.emoji || "🍽️"}</span><b>{item.restaurant}</b><small>{item.title} · {item.price}</small><small className="similar-meta">{cuisineLabel(item.cuisine,locale)} · {item.schedule}</small></ChromeLink>)}</div></section>}
+    {!!similar.length && <section><h2>{t("similarOffers")}</h2><div className="similar-deals">{similar.map((item) => <ChromeLink key={item.id} href={`/${locale}/deals/${encodeURIComponent(item.slug || item.id)}`}><span aria-hidden="true">{item.emoji || "🍽️"}</span><b>{item.restaurant}</b><small>{item.title} · {item.price}</small><small className="similar-meta">{cuisineLabel(item.cuisine,locale)} · {item.schedule}</small></ChromeLink>)}</div></section>}
   </article></PublicPage></ClientMessages>;
 }

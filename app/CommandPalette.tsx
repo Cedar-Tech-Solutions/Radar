@@ -30,6 +30,7 @@ export default function CommandPalette({
   noMatches = "No matches",
   limit,
   triggerLabel,
+  onOpen,
 }: {
   commands: Command[];
   placeholder: string;
@@ -38,6 +39,8 @@ export default function CommandPalette({
   limit?: number;
   /** Draws the trigger as a search box with this text, instead of an icon. */
   triggerLabel?: string;
+  /** Called each time the palette opens, for a caller whose records are read only when wanted. */
+  onOpen?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -86,6 +89,9 @@ export default function CommandPalette({
       triggerRef.current?.focus();
     }
   }, [open]);
+  useEffect(() => {
+    if (open) onOpen?.();
+  }, [open, onOpen]);
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();

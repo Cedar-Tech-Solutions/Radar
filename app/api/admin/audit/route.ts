@@ -1,13 +1,13 @@
 import { env } from "cloudflare:workers";
 import { isAdminTier } from "../../../permissions";
 import { requireStaff } from "../../../admin-guard";
+import { keepFigure, keptFigure } from "../../../staff-figures";
 
-// The audit log, searchable past the 400 rows the workspace payload carries.
+// The audit log, for the section that shows it.
 //
-// GET /api/admin returns the newest 400 events for the overview; the Audit log section reads this
-// route instead, so a search or a filter finds an event from months ago rather than only whatever
-// happens to be in the latest slice. It answers to the owner and admin roles, as the log always
-// has (docs/ROLES.md): a custom role holding every permission still does not see it.
+// It has a route of its own so that a search or a filter finds an event from months ago rather than
+// only whatever happens to be in the latest slice. It answers to the owner and admin roles, as the
+// log always has (docs/ROLES.md): a custom role holding every permission still does not see it.
 //
 // It only reads. audit_log is append-only (drizzle/0071 aborts any UPDATE or DELETE), and nothing
 // here, or anywhere else, offers a way to change an entry.
@@ -17,6 +17,25 @@ import { requireStaff } from "../../../admin-guard";
 // landed in the same second.
 
 const PAGE_SIZE = 100;
+const DAY_MS = 86_400_000;
+
+// The different values of an indexed column, each found by one step into the index from the last.
+// SELECT DISTINCT reads every entry of the index to say the same, and the log only ever grows: the
+// three menus below read it three times over each time the section was opened (docs/D1-BUDGET.md).
+const distinct = (column: "action" | "actor_id") => `WITH RECURSIVE seen(value) AS (
+    SELECT MIN(${column}) FROM audit_log
+    UNION ALL SELECT (SELECT MIN(a.${column}) FROM audit_log a WHERE a.${column}>seen.value) FROM seen WHERE seen.value IS NOT NULL
+  ) SELECT value FROM seen WHERE value IS NOT NULL`;
+
+/** What kinds of record the log is about. No index has them, so they are read through once a day. */
+async function readTargetTypes(origin: string): Promise<string[]> {
+  const kept = await keptFigure<string[]>(origin, "audit-target-types", DAY_MS);
+  if (kept) return kept;
+  const { results } = await env.DB.prepare("SELECT DISTINCT target_type FROM audit_log ORDER BY target_type LIMIT 100").all<{ target_type: string }>();
+  const types = results.map((row) => row.target_type);
+  keepFigure(origin, "audit-target-types", types, DAY_MS);
+  return types;
+}
 
 const clip = (value: string | null, max: number) => (value || "").trim().slice(0, max);
 const isDay = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value);
@@ -55,36 +74,44 @@ export async function GET(request: Request) {
   }
 
   // One more than a page, so the response can say whether there is another without a COUNT over
-  // the whole log. The deal join is a primary-key lookup per row, for the sentence and the link.
+  // the whole log. Which events are on it is decided first, from the newest back until the page is
+  // full, and the people and deals they name are looked up for those alone. NOT INDEXED because the
+  // indexes by actor and action are in time order: with one of them, every event that matches is
+  // read, and sorted by id, to show a hundred.
   const { results } = await env.DB.prepare(
-    `SELECT a.id,a.actor_id,a.actor_role,a.action,a.target_type,a.target_id,a.reason,a.details,a.request_id,
+    `WITH page AS MATERIALIZED (
+       SELECT a.id FROM audit_log a NOT INDEXED ${q ? "LEFT JOIN users u ON u.id=a.actor_id" : ""}
+        ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+        ORDER BY a.id DESC LIMIT ${PAGE_SIZE + 1}
+     )
+     SELECT a.id,a.actor_id,a.actor_role,a.action,a.target_type,a.target_id,a.reason,a.details,a.request_id,
             a.before_values,a.after_values,a.created_at,
             u.name actor_name,u.email actor_email,d.title deal_title,d.restaurant deal_restaurant
-       FROM audit_log a
+       FROM page CROSS JOIN audit_log a ON a.id=page.id
        LEFT JOIN users u ON u.id=a.actor_id
        LEFT JOIN deals d ON a.target_type='deal' AND d.id=a.target_id
-      ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
-      ORDER BY a.id DESC LIMIT ${PAGE_SIZE + 1}`,
+      ORDER BY a.id DESC`,
   ).bind(...bind).all<Record<string, unknown> & { id: number }>();
   const events = results.slice(0, PAGE_SIZE);
   const nextCursor = results.length > PAGE_SIZE ? events[events.length - 1].id : null;
 
-  // The filter menus, on the first page only: a "load more" does not need them again. Each is a
-  // short distinct list; action and actor read their own indexes (idx_audit_action, idx_audit_actor).
+  // The filter menus, on the first page only: a "load more" does not need them again.
   let facets: { actions: string[]; targetTypes: string[]; actors: { id: string; name: string | null; role: string | null }[] } | undefined;
   if (!(Number.isSafeInteger(before) && before > 0)) {
     const [actions, targetTypes, actors] = await Promise.all([
-      env.DB.prepare("SELECT DISTINCT action FROM audit_log ORDER BY action LIMIT 200").all<{ action: string }>(),
-      env.DB.prepare("SELECT DISTINCT target_type FROM audit_log ORDER BY target_type LIMIT 100").all<{ target_type: string }>(),
+      env.DB.prepare(`${distinct("action")} LIMIT 200`).all<{ value: string }>(),
+      readTargetTypes(new URL(request.url).origin),
       env.DB.prepare(
-        `SELECT x.actor_id id,COALESCE(u.name,u.email) name,u.role role
-           FROM (SELECT DISTINCT actor_id FROM audit_log LIMIT 300) x LEFT JOIN users u ON u.id=x.actor_id
-          ORDER BY COALESCE(u.name,u.email,x.actor_id)`,
+        `SELECT x.value id,COALESCE(u.name,u.email) name,u.role role
+           FROM (${distinct("actor_id")} LIMIT 300) x LEFT JOIN users u ON u.id=x.value
+          ORDER BY COALESCE(u.name,u.email,x.value)`,
       ).all<{ id: string; name: string | null; role: string | null }>(),
     ]);
+    // A kind of record written for the first time today is on this page before it is in the menu.
+    const seen = events.map((event) => String(event.target_type));
     facets = {
-      actions: actions.results.map((row) => row.action),
-      targetTypes: targetTypes.results.map((row) => row.target_type),
+      actions: actions.results.map((row) => row.value),
+      targetTypes: [...new Set([...targetTypes, ...seen])].sort(),
       actors: actors.results,
     };
   }

@@ -16,7 +16,7 @@ import { Card, CardHead } from "../../../templates/Card";
 // exports are developer-only and server-side (GET /api/admin/export), so there is none here.
 
 export default function MailTab() {
-  const { data, busy, action, navCounts, canManageEmail, permissions, openTab } = useWorkspace();
+  const { data, busy, action, canManageEmail, permissions, openTab } = useWorkspace();
   const { listQueryFor, setListQueryFor, pageFor, setPageFor } = useListScope();
   const allUsers = data?.users || [];
   const mailingList = selectRows(allUsers, (row) => `${row.name || ""} ${row.email} ${row.home_postal || ""}`,
@@ -112,7 +112,7 @@ export default function MailTab() {
         )}
       </Card>
       <Card>
-        <CardHead className="mailing-head" kicker="CONSENTED AUDIENCE" title="Controlled-pilot subscribers">{navCounts.subscribed}{" "}
+        <CardHead className="mailing-head" kicker="CONSENTED AUDIENCE" title="Controlled-pilot subscribers">{allUsers.filter((user) => user.alerts_enabled).length}{" "}
               active of {data.users.length} registered users</CardHead>
         <ListToolbar query={listQueryFor("mail")} onQuery={setListQueryFor("mail")} placeholder="Search by name, email, or area" label="Search subscribers" />
         <ListCount>{listCountLabel(mailingList, allUsers.length, "subscriber", true)}</ListCount>

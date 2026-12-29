@@ -4,7 +4,7 @@ import { env } from "cloudflare:workers";
 import { notFound, permanentRedirect } from "next/navigation";
 import { setRequestLocale } from "next-intl/server";
 import { englishOnlyAlternates } from "../../alternates";
-import { GUIDES_PATH, cachedGuideCities, unguidedDeals } from "../../city-pages";
+import { GUIDES_PATH, cachedGuideCities, cachedUnguidedDeals } from "../../city-pages";
 import ChromeLink from "../../ChromeLink";
 import PublicPage from "../../PublicPage";
 import { getSiteOrigin, pageMetadata } from "../../siteMetadata";
@@ -16,7 +16,7 @@ import PageHeader from "../../templates/PageHeader";
 
 export const dynamic = "force-dynamic";
 
-const load = cache(() => cachedGuideCities(env.DB));
+const load = cache(() => cachedGuideCities(env));
 
 // Every city guide in one place, so each is one link from the footer rather than reachable only
 // from its own deals. English only, like the guides (app/[locale]/cities/[city]).
@@ -37,7 +37,7 @@ export default async function CityGuides({ params }: { params: Promise<{ locale:
   const cities = await load();
   if (!cities.length) notFound();
   // Every public deal no guide lists, so each is one link from a crawled page (unguidedDeals).
-  const others = await unguidedDeals(env.DB);
+  const others = await cachedUnguidedDeals(env);
   const origin = (await getSiteOrigin()).origin;
   return (
     <PublicPage className="legal city-page city-index">

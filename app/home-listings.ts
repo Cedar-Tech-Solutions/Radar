@@ -1,5 +1,6 @@
 import { guideCities, type GuideCity } from "./city-pages";
 import { publicDealPredicate } from "./deal-lifecycle";
+import { deployList, type ListEnv } from "./deploy-lists";
 
 // What the home page's server HTML says about the catalogue, for a reader who never runs its script.
 //
@@ -156,18 +157,14 @@ export async function recentChecks(db: D1Database): Promise<RecentCheck[]> {
   return picked;
 }
 
-// Held for ten minutes per isolate. The baked home page reads this once per deploy, but a reader
-// with a session cookie is rendered on every visit (app/RootShell.tsx), and guideCities and
-// catalogStats read the whole public catalogue. None of them changes faster than staff check deals.
-const TTL_MS = 10 * 60_000;
-let memo: { at: number; db: D1Database; value: Promise<HomeListings> } | null = null;
-
-export function homeListings(db: D1Database, now = Date.now()): Promise<HomeListings> {
-  if (memo && memo.db === db && now - memo.at < TTL_MS) return memo.value;
-  const value = Promise.all([recentChecks(db), guideCities(db), catalogStats(db, now)])
-    .then(([checks, guides, stats]) => ({ recentChecks: checks, guides, stats }));
-  memo = { at: now, db, value };
-  // A failed read is not kept: the next render tries again rather than serving the failure for ten minutes.
-  value.catch(() => { if (memo?.value === value) memo = null; });
-  return value;
+/**
+ * What the home page shows of the catalogue, as the deploy read it (app/deploy-lists.ts). The baked
+ * page is made from it, and so is a client navigation to the page, which is rendered live: each of
+ * the three reads the whole public catalogue, and none changes faster than staff check deals.
+ */
+export function homeListings(env: ListEnv, now = Date.now()): Promise<HomeListings> {
+  return deployList(env, "home", async (db) => {
+    const [checks, guides, stats] = await Promise.all([recentChecks(db), guideCities(db), catalogStats(db, now)]);
+    return { recentChecks: checks, guides, stats };
+  }, now);
 }

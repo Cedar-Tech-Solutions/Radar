@@ -491,6 +491,46 @@ async function bakeSnapshotShards(worker, env, db, failures) {
   return { shards: captured.size, cells: cells.length, countries: countries.size };
 }
 
+// The lists those pages were made from, at dist/client/__baked/lists/<name>.json.
+//
+// Which cities have a guide, each guide's deals, the home page's figures, the offers similar to each
+// deal: each takes the whole catalogue or a whole city to work out, and the app hands over every one
+// it reads on this pass (BAKE_LIST, app/deploy-lists.ts). A live render of the same page, which is
+// what every in-app navigation gets, then reads the list from its file; without one it reads
+// production D1 again, up to tens of thousands of rows at a time. The names and the contents are the
+// app's own. This script only knows which lists it must not ship without.
+const LISTS_DIR = path.join(CLIENT_DIR, "__baked", "lists");
+const REQUIRED_LISTS = ["home", "guides", "unguided-deals", "cities"];
+
+/** What the app hands a list to: a list whole, or one entry of a list that has one for every deal. */
+const listTaker = (lists) => (name, value, key) => {
+  if (key === undefined) lists.set(name, value);
+  else lists.set(name, { ...lists.get(name), [key]: value });
+};
+
+async function bakeLists(worker, env, lists, deals, failures) {
+  // Every page asks for its own lists as it is baked but one: the list of every city Radar has a
+  // branch in is read only to tell a guide address that was one from one that never was.
+  const response = await worker.fetch(
+    new Request(`${ORIGIN}/en/cities/not-a-city`, { headers: { host: "radar.cheap", accept: "text/html" } }),
+    env,
+    { waitUntil() {}, passThroughOnException() {} },
+  );
+  await response.body?.cancel();
+  for (const name of REQUIRED_LISTS) if (!lists.has(name)) failures.push(`the list "${name}" was not read`);
+  const guides = new Set((lists.get("guides") || []).map((city) => `${city.country}/${city.slug}`)).size;
+  const cities = [...lists.keys()].filter((name) => name.startsWith("guides/")).length;
+  if (cities < guides) failures.push(`${guides - cities} of ${guides} city guides have no list of their deals`);
+  const similar = [...lists].filter(([name]) => name.startsWith("similar/")).reduce((sum, [, entries]) => sum + Object.keys(entries).length, 0);
+  if (similar < deals) failures.push(`${deals - similar} of ${deals} deals have no list of similar offers`);
+  for (const [name, list] of lists) {
+    const outPath = path.join(LISTS_DIR, `${name}.json`);
+    mkdirSync(path.dirname(outPath), { recursive: true });
+    writeFileSync(outPath, JSON.stringify(list), "utf8");
+  }
+  return lists.size;
+}
+
 // One share card per deal in the sitemap, at dist/client/og/deals/<slug>.png (scripts/deal-og.mjs).
 // The deal page's og:image names that address, and a deal without a file there gets /og.png from the
 // Worker, so a card that cannot be drawn costs one preview its picture, not the deploy - up to a
@@ -539,6 +579,7 @@ async function main() {
   let skipped = 0;
   let imageCount = 0;
   const failures = [];
+  const lists = new Map();
   try {
     db = openDatabase(exportProductionDatabase(workDir));
 
@@ -557,6 +598,8 @@ async function main() {
       // Returning 404 is what makes the Worker fall through to rendering. The prerendered files do
       // not exist yet on this pass, and a stub that pretended otherwise would bake empty pages.
       ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) },
+      // Every list the pages below read from the copy (bakeLists).
+      BAKE_LIST: listTaker(lists),
     };
     globalThis.__PRERENDER_ENV__ = env;
     aliasCloudflareWorkers();
@@ -613,6 +656,8 @@ async function main() {
       rendered += 1;
     }
 
+    // Last, because every page above adds the lists it was made from.
+    log(`baked ${await bakeLists(worker, env, lists, targets.length / LOCALES.length, failures)} lists`);
     imageCount = await bakeShareCards(db, slugs, failures);
   } finally {
     if (db) db.close();

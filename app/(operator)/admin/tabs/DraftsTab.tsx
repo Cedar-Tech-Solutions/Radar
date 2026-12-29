@@ -1,39 +1,46 @@
 "use client";
 import DraftReview from "../DraftReview";
-import type { DraftReviewRow } from "../../../draft-review";
-import type { AdminData } from "../types";
+import { DRAFT_REVIEW_LIMIT, type DraftReviewRow } from "../../../draft-review";
 import { useWorkspace } from "../workspace";
+
+/** How many decisions the list may run short by before it is read again to fill it up. */
+const TOP_UP_AFTER = 50;
 
 export default function DraftsTab() {
   const {
-    data, now, load, openEditor, setNotice, canCreateDeals, canPublishDeals, canVerifyDeals,
+    data, now, load, refreshDeal, findDeal, openEditor, setNotice, canCreateDeals, canPublishDeals, canVerifyDeals,
   } = useWorkspace();
   // The editor opens over this tab rather than switching to the inventory, so the reviewer's place
-  // in the draft list is still there when they close it. A draft past the 500 loaded deals is
-  // fetched on its own through the inventory's server search first.
+  // in the draft list is still there when they close it. The list holds what a reviewer reads, so
+  // the rest of the deal is read as it is opened.
   async function editDraft(draft: DraftReviewRow) {
-    const loaded = data.deals.find((deal) => deal.id === draft.id);
-    if (loaded) return openEditor(loaded);
     try {
-      const params = new URLSearchParams({ deal_q: draft.restaurant, deal_status: "draft" });
-      const response = await fetch(`/api/admin?${params}`);
-      if (!response.ok) throw new Error();
-      const found = ((await response.json()) as Pick<AdminData, "deals">).deals.find((deal) => deal.id === draft.id);
+      const found = await findDeal(draft.id);
       if (found) return openEditor(found);
-      setNotice(`${draft.restaurant} (${draft.title}) could not be found to edit. It may have just been published or archived.`);
+      setNotice(`${draft.restaurant} (${draft.title}) could not be found to edit. It may have just been removed.`);
     } catch {
       setNotice("The draft could not be loaded for editing. Please try again.");
     }
   }
+  // A decision takes its draft off the list, and nothing else is read. The list starts at the first
+  // 300 of the backlog, so it is read again once it has run short and more are waiting behind it.
+  async function afterDecision(id: string): Promise<DraftReviewRow[] | null> {
+    const fresh = await refreshDeal(id);
+    if (!fresh) return null;
+    const drafts = fresh.draftReview || [];
+    const runShort = drafts.length <= DRAFT_REVIEW_LIMIT - TOP_UP_AFTER && fresh.badges.drafts > drafts.length;
+    return (runShort && (await load())?.draftReview) || drafts;
+  }
   return (
     <DraftReview
       drafts={data.draftReview || []}
+      waiting={data.badges.drafts}
       now={now}
       canPublish={canPublishDeals}
       canVerify={canVerifyDeals}
       canEdit={canCreateDeals}
       onEdit={editDraft}
-      onChanged={async () => (await load())?.draftReview || null}
+      onChanged={afterDecision}
     />
   );
 }

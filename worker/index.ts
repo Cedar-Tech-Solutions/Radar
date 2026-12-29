@@ -689,14 +689,16 @@ function cacheKeyFor(url: URL, env: Env, request: Request): Request {
 // added later, or a change to how unknown paths are rewritten, could quietly start answering one.
 // The snapshot is the whole public catalog in a single document, an answer is a whole deals response
 // (sharedAnswerKey in app/api/deals/route.ts) and the page cache is rendered HTML, so the prefix is
-// refused here, ahead of everything, instead of being left to what happens to be routed.
+// refused here, ahead of everything, instead of being left to what happens to be routed. The staff
+// workspace's figures (app/staff-figures.ts) are kept in a cache of their own that nothing here
+// reads, and are refused with the rest so that stays a second reason rather than the only one.
 //
 // The reply is the site's own not-found page, describing nothing about what it refused. It is not
 // indistinguishable — an unknown bare path is redirected into a locale before it 404s, so answering
 // in place is visibly a refusal — and that is the accepted trade: mirroring the redirect would mean
 // duplicating locale negotiation in this file, which is the thing it deliberately keeps out, to
 // conceal one bit about a document that holds the public deal catalog.
-const INTERNAL_CACHE_PATH = /^\/__(page-cache|photo-cache|deals-snapshot|deals-answer|baked)(\/|$)/;
+const INTERNAL_CACHE_PATH = /^\/__(page-cache|photo-cache|deals-snapshot|deals-answer|staff-figures|baked)(\/|$)/;
 
 // A deal page answered 200 at three URLs besides its own: with a trailing slash, with ".html" on
 // the end (both handed the prerendered file back through the asset binding), and, for
@@ -907,13 +909,13 @@ async function missingPage(request: Request, env: Env, url: URL): Promise<Respon
     if (!notFound) return null;
     // A guide that was one (its city or topic has dropped under the minimum since search engines
     // indexed it) is a permanent redirect to the nearest page that still answers (cityFallback);
-    // anything else is the not-found page. Two D1 reads, on this path only; a failed read keeps
-    // the 404 it always was.
+    // anything else is the not-found page. Decided from the deploy's own lists; a failed read
+    // keeps the 404 it always was.
     if (segments.length <= 4 && env.DB) {
       let fallback: string | null = null;
       try {
         const [city, topic] = segments.slice(2).map((segment) => decodeURIComponent(segment));
-        fallback = await cityFallback(env.DB, city, topic);
+        fallback = await cityFallback(env, city, topic);
       } catch {
         fallback = null;
       }
@@ -1678,12 +1680,13 @@ const worker = {
   // hiccup skipped every job that hour.
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     try {
-      const result = await env.DB.prepare(expireDealsStatement).run();
-      const changed = result.meta.changes || 0;
-      if (changed) {
+      // Counted from the rows it answers with: D1's meta.changes also counts the rows that triggers
+      // write (drizzle/0140, 0202), which made three expired deals of every one.
+      const expired = (await env.DB.prepare(`${expireDealsStatement} RETURNING id`).run()).results?.length || 0;
+      if (expired) {
         await env.DB.prepare(
           "INSERT INTO audit_log(actor_id,actor_role,action,target_type,target_id,details) VALUES('system:cron','system','deals_expired','deal','bulk',?)",
-        ).bind(JSON.stringify({ count: changed })).run();
+        ).bind(JSON.stringify({ count: expired })).run();
       }
     } catch (cause) {
       await recordCronFailure(env, "deal_expiry_failed", "expire-deals", failureDetails(cause));

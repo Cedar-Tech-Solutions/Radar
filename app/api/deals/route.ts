@@ -137,6 +137,8 @@ interface BranchRow {
   official_url: string | null;
   /** 1 when the coordinate is a city centroid (geo_precision 'city'); see ChainLocation.approximate. */
   approximate: number;
+  /** 1 when the shard being read reaches it, so that every deal of its restaurant carries it; see withBranches. */
+  in_reach: number | null;
 }
 
 /** A deal_locations row: what one deal says about one branch. */
@@ -421,10 +423,13 @@ function requestGeocodeGuard() {
 // go stale in a minute; the rows underneath it only change when staff edit a deal, which is a
 // several-times-a-day event, not a per-minute one.
 //
-// A day, which in practice means never: the revision below moves on every write to anything a shard
-// is built from, and a shard is replaced when it does. The TTL is a backstop for a write that
-// changes a row without touching anything the revision reads, and nothing more.
-const SNAPSHOT_TTL_MS = 24 * 60 * 60_000;
+// A day and a half, which in practice means never: the revision below moves on every write to
+// anything a shard is built from, and the shard is brought up to date when it does. The TTL is a
+// backstop for a write that changes a row without touching anything the revision reads, and nothing
+// more. Longer than the day between deploys, because each deploy bakes every shard afresh
+// (bakedSnapshot): what replaces a copy that has run out is then that file. At exactly a day a copy
+// ran out minutes before the next file landed, and was read from D1 whole.
+const SNAPSHOT_TTL_MS = 36 * 60 * 60_000;
 /** A verified deal whose check is older than this is labelled stale (app/verification.ts says the same of its page). */
 const STALE_AFTER_MS = 30 * 24 * 60 * 60_000;
 
@@ -487,8 +492,10 @@ type DealsShard = {
   key: string;
   bases: DealBase[];
   translationsByDeal: Map<string, Partial<Record<SupportedLocale, DealTranslationRow>>>;
+  /** The moment before the shard was last read whole. Carrying it forward (carryShard) moves the revision, not this. */
+  builtAt: number;
   expiresAt: number;
-  /** The data revision this shard was built from. See readRevision. */
+  /** The data revision this shard is at. See readRevision. */
   revision: string;
 };
 
@@ -519,6 +526,7 @@ type DealsMeta = {
   counts: { all: CountSet; separate: CountSet };
   /** The newest source check over the whole public catalogue; see where latestVerificationDate is set. */
   latestSourceCheck: string | null;
+  builtAt: number;
   expiresAt: number;
   revision: string;
 };
@@ -533,8 +541,7 @@ const isMeta = (stored: Stored): stored is DealsMeta => stored.key === META_KEY;
 // Asking is free: the answer comes from the colo's Cache API (see currentRevision), and only goes
 // to D1 when the colo's copy of it is REVISION_SHARED_MS old. A colo runs the Worker on as many
 // machines as its traffic needs, each machine its own isolate, so a D1 query per isolate grows
-// with traffic where one per colo does not - at one a minute per isolate, a few dozen busy
-// isolates alone would have read a million rows a day at 19 rows a check.
+// with traffic where one per colo does not.
 //
 // So a staff edit reaches a visitor within about six minutes: the colo's answer may be five
 // minutes old, this isolate may not ask again for one, and the response is cached for sixty
@@ -545,75 +552,61 @@ const REVISION_SHARED_MS = 5 * 60_000;
 let revisionCheckedAt = 0;
 
 /**
- * A cheap fingerprint of everything the snapshot is built from.
+ * What the snapshot's data is at: the string every copy is stamped with and compared by.
  *
  * The snapshot is shared between the isolates of a colo through the Cache API, and the Cache API is
  * per-colo: `cache.delete` in one datacenter cannot reach the copy another datacenter is serving.
  * So a purge is not available, and an invalidation has to work by changing the key rather than by
  * removing what is under it. Every colo then misses on its own, without anything having to be told
  * to, and takes the new revision from R2 if another colo has already built it (see
- * readGlobalSnapshot) - so a change is built from D1 about once, not once per colo.
+ * readGlobalSnapshot) - so a change is read from D1 about once, not once per colo.
  *
- * `updated_at` across the four tables buildSnapshot reads: a merge, a price edit, a new deal or a
- * branch becoming eligible all move at least one of these maxima.
+ * Its first part is the place of the newest change to a live deal or to anything one is built from,
+ * which the triggers of drizzle/0202 record as each write is made. It does two jobs. A higher number
+ * than a copy's says the copy is out of date, and the copy's own number says which deals to read
+ * again to bring it up to date (carryShard).
  *
- * deal_locations belongs here because the select below LEFT JOINs it, and it decides per deal and
- * per address whether the offer is confirmed there - which is both what the card reports as "N
- * confirmed locations" and what the radius filter tests before a deal counts as in range. Leaving
- * it out meant an eligibility change could not publish at all: 740 rows confirming national chain
- * promotions at every branch were written, deployed, and still invisible, because the fingerprint
- * they should have moved did not read the table they were in.
+ * It took three attempts to get here, each of them a day's D1 allowance spent. MAX(updated_at) per
+ * table never fell, so a deleted branch went on being served; a COUNT(*) per table caught that and
+ * walked 46,182 index entries a check once the US branches were in; and the counters that replaced
+ * it (drizzle/0049, 0140) cost nineteen rows a check but could only say that something had changed,
+ * so every staff edit re-read whole countries from D1.
  *
- * Deletions are counted by the delete itself. A maximum cannot fall, so a DELETE leaves a
- * fingerprint built purely from MAX(updated_at) byte-for-byte identical - thirteen duplicate branch
- * locations were removed and every colo went on serving them. drizzle/0046 closed that with a
- * COUNT(*) per table, believing SQLite would answer it cheaply from an index. It walks the index,
- * and D1 bills every entry: 46,182 rows a check once the US branches were in, which on its own was
- * two million rows a day. The triggers in drizzle/0049 bump `data_changes` instead, so this reads
- * one row per table for the same answer.
+ * The rest is what no trigger on a deal can see:
  *
- * The same counters cover the four small tables buildSnapshot reads - deal_schedules,
- * search_terms, deal_translations, market_coverage - on every write, since none of them has an
- * indexed updated_at. With them in, nothing the snapshot is built from changes without moving this
- * value, which is what let the TTL stop rebuilding on a timer. (favorites is read too, for
- * save_count, and deliberately left out: a count of saves a day behind is not worth a global
- * rebuild per tap.)
+ *   market_coverage's counter and the newest deal_aliases row, which only the meta shard reads. An
+ *   alias is inserted, never edited, and MAX(rowid) is answered from the end of the table's b-tree.
  *
- * MAX(rowid) is for an insert that states an old updated_at of its own, which would not raise the
- * maximum above. It is answered from the end of the table's b-tree: one row.
+ *   How many deals are still waiting for their publish_at. A scheduled deal becomes public when its
+ *   time passes, without any row changing; the count falls at that moment, and is taken from a
+ *   partial index holding only the scheduled ones.
  *
- * deal_aliases has only that one. An alias is inserted, never edited, and usually beside the
- * archive of the deal it names, which moves deals' maximum anyway; the rowid is for one written on
- * its own, which the snapshot's alias map would otherwise never see.
- *
- * The waiting count is for publish_at. A deal scheduled for later becomes public when its time
- * passes without any row changing; the count of deals still waiting falls at that moment, from a
- * partial index holding only the scheduled ones.
- *
- * The date is not here any more. It was, for the 30-day "stale" label the select computes, and it
- * made every colo rebuild the whole snapshot at midnight UTC; the label is read against the clock
- * per request now (see where effective_verification_status is set in GET), so nothing is rebuilt
- * on a timer.
+ * Two things are left out on purpose. favorites is read too, for save_count, but a count of saves a
+ * day behind is not worth a re-read per tap. And the date: it was here, for the 30-day "stale" label
+ * the select computes, and it made every colo rebuild the whole snapshot at midnight UTC. The label
+ * is read against the clock per request now (see where effective_verification_status is set in GET).
  */
+const REVISION_SQL =
+  "SELECT (SELECT MAX(seq) FROM catalog_changes) change," +
+  " (SELECT n FROM data_changes WHERE name='market_coverage') markets," +
+  " (SELECT MAX(rowid) FROM deal_aliases) aliases," +
+  " (SELECT COUNT(*) FROM deals WHERE publish_at IS NOT NULL AND datetime(publish_at)>datetime('now')) waiting";
+type RevisionRow = { change: number | null; markets: number | null; aliases: number | null; waiting: number | null };
+
+const revisionOf = (row: RevisionRow | null | undefined) =>
+  [row?.change, row?.markets, row?.aliases, row?.waiting].map((part) => part ?? 0).join("|");
+
+/** The place of the newest change a copy at `revision` holds, or null when the string is not a revision. */
+function changeOf(revision: string): number | null {
+  const change = /^(\d+)\|/.exec(revision);
+  return change ? Number(change[1]) : null;
+}
+
+/** Whether two revisions agree on what only the meta shard reads besides the deals: the markets and the aliases. */
+const sameMarkets = (a: string, b: string) => a.split("|").slice(1, 3).join() === b.split("|").slice(1, 3).join();
+
 async function readRevision(): Promise<string> {
-  const row = await env.DB.prepare(
-    "SELECT (SELECT MAX(updated_at) FROM deals) d," +
-      " (SELECT MAX(updated_at) FROM restaurants) r," +
-      " (SELECT MAX(updated_at) FROM restaurant_locations) l," +
-      " (SELECT MAX(updated_at) FROM deal_locations) e," +
-      " (SELECT MAX(rowid) FROM deals) dn," +
-      " (SELECT MAX(rowid) FROM restaurants) rn," +
-      " (SELECT MAX(rowid) FROM restaurant_locations) ln," +
-      " (SELECT MAX(rowid) FROM deal_locations) en," +
-      " (SELECT MAX(rowid) FROM deal_aliases) an," +
-      " (SELECT group_concat(n,'.') FROM data_changes) x," +
-      " (SELECT COUNT(*) FROM deals WHERE publish_at IS NOT NULL AND datetime(publish_at)>datetime('now')) w",
-  ).first<{ d: string | null; r: string | null; l: string | null; e: string | null;
-            dn: number | null; rn: number | null; ln: number | null; en: number | null; an: number | null;
-            x: string | null; w: number | null }>();
-  return [row?.d ?? "", row?.r ?? "", row?.l ?? "", row?.e ?? "",
-          row?.dn ?? "", row?.rn ?? "", row?.ln ?? "", row?.en ?? "", row?.an ?? "",
-          row?.x ?? "", row?.w ?? ""].join("|");
+  return revisionOf(await env.DB.prepare(REVISION_SQL).first<RevisionRow>());
 }
 
 /**
@@ -622,7 +615,7 @@ async function readRevision(): Promise<string> {
  * The answer is kept in the colo's Cache API beside the snapshots, stamped with when D1 gave it, and
  * every isolate in the colo reads it from there until it is REVISION_SHARED_MS old. The isolate
  * that finds it missing or old asks D1 and publishes the new answer. Two isolates doing that at the
- * same moment both ask, which costs one extra 19-row read and nothing else.
+ * same moment both ask, which costs one extra 4-row read and nothing else.
  *
  * "current-revision" cannot collide with a snapshot key: those are "r" and a base-36 hash, or
  * "latest".
@@ -736,10 +729,12 @@ const catchUpsInFlight = new Map<string, InFlight>();
 // meta shard, each under its own key; a deal carries its normalized search text and its measured
 // branch totals, and no deal refers to a brand index any more. A v13 copy is the whole catalogue
 // under one key, which no reader asks for.
-const SNAPSHOT_CACHE_VERSION = 14;
+// 15 on 2026-12-29: a revision that begins with the place of the newest change (drizzle/0202), and
+// `builtAt`. A v14 copy cannot say what it has not seen, so it cannot be carried forward.
+const SNAPSHOT_CACHE_VERSION = 15;
 // A fallback, not a source of truth: the in-memory TTL above still decides when a refresh happens.
 // This only bounds how long a colo may hold a copy nothing has refreshed.
-const SNAPSHOT_CACHE_MAX_AGE_S = 24 * 60 * 60;
+const SNAPSHOT_CACHE_MAX_AGE_S = SNAPSHOT_TTL_MS / 1000;
 
 // Absent when the bundle runs outside Workers — the render tests load this module in plain Node,
 // where touching `caches` is a ReferenceError rather than a miss.
@@ -752,13 +747,12 @@ function snapshotCache(): Cache | null {
 }
 
 // The revision is part of the key, not merely part of the payload. That is the whole invalidation
-// mechanism: a data change produces a different key, every colo misses it, and each rebuilds from
-// D1 without anything having to purge anything. Copies under superseded keys are never read again
-// and fall out on their own when SNAPSHOT_CACHE_MAX_AGE_S expires.
+// mechanism: a data change produces a different key, every colo misses it, and each brings its copy
+// up to date without anything having to purge anything. Copies under superseded keys are never read
+// again and fall out on their own when SNAPSHOT_CACHE_MAX_AGE_S expires.
 //
-// Hashed rather than interpolated because the revision is a dozen timestamps and counters, which
-// carry spaces and colons, and a cache key is a URL. The shard's own key follows: "meta", or
-// "cell:45:-76", "country:CA", "national:US".
+// Hashed rather than interpolated so that the key stays a URL whatever the revision is made of. The
+// shard's own key follows: "meta", or "cell:45:-76", "country:CA", "national:US".
 const snapshotCacheKey = (origin: string, key: string, revision: string) =>
   new Request(`${origin}/__deals-snapshot/v${SNAPSHOT_CACHE_VERSION}/r${revisionTag(revision)}/${key}`, { method: "GET" });
 
@@ -850,6 +844,7 @@ function serializeSnapshot(stored: Stored) {
     return JSON.stringify({
       v: SNAPSHOT_CACHE_VERSION,
       key: stored.key,
+      builtAt: stored.builtAt,
       expiresAt: stored.expiresAt,
       revision: stored.revision,
       coverageRows: stored.coverageRows,
@@ -878,6 +873,7 @@ function serializeSnapshot(stored: Stored) {
   return JSON.stringify({
     v: SNAPSHOT_CACHE_VERSION,
     key: stored.key,
+    builtAt: stored.builtAt,
     expiresAt: stored.expiresAt,
     revision: stored.revision,
     sites,
@@ -894,7 +890,7 @@ function deserializeSnapshot(raw: unknown, key: string): Stored | null {
   if (!raw || typeof raw !== "object") return null;
   const data = raw as Record<string, unknown>;
   if (data.v !== SNAPSHOT_CACHE_VERSION || data.key !== key) return null;
-  if (typeof data.expiresAt !== "number") return null;
+  if (typeof data.expiresAt !== "number" || typeof data.builtAt !== "number") return null;
   const revision = typeof data.revision === "string" ? data.revision : "";
   if (key === META_KEY) {
     if (!Array.isArray(data.coverageRows) || !Array.isArray(data.aliases) || !Array.isArray(data.centers) ||
@@ -928,6 +924,7 @@ function deserializeSnapshot(raw: unknown, key: string): Stored | null {
       countries: (data.countries as unknown[]).filter((value): value is string => typeof value === "string"),
       counts: { all, separate },
       latestSourceCheck: typeof data.latestSourceCheck === "string" ? data.latestSourceCheck : null,
+      builtAt: data.builtAt,
       expiresAt: data.expiresAt,
       revision,
     };
@@ -968,6 +965,7 @@ function deserializeSnapshot(raw: unknown, key: string): Stored | null {
     key,
     bases,
     translationsByDeal: new Map(data.translations as Array<[string, Partial<Record<SupportedLocale, DealTranslationRow>>]>),
+    builtAt: data.builtAt,
     expiresAt: data.expiresAt,
     revision,
   };
@@ -1122,7 +1120,7 @@ function snapshotAssets(): Fetcher | null {
   }
 }
 
-async function readBakedSnapshot(origin: string, key: string): Promise<Stored | null> {
+async function bakedSnapshot(origin: string, key: string): Promise<{ stored: Stored; serialized: string } | null> {
   const assets = snapshotAssets();
   if (!assets) return null;
   try {
@@ -1133,20 +1131,24 @@ async function readBakedSnapshot(origin: string, key: string): Promise<Stored | 
     }
     const serialized = await file.text();
     const stored = deserializeSnapshot(JSON.parse(serialized), key);
-    if (!stored) return null;
-    // Into the colo as well, under its own revision and the fixed name, so the isolates beside this
-    // one find it there and nobody builds it twice.
-    const publish = publishToColo(origin, key, stored.revision, serialized);
-    try {
-      waitUntil(publish);
-    } catch {
-      // No request context; the puts are already running.
-    }
-    return stored;
+    return stored && { stored, serialized };
   } catch {
     // A missing or torn file is a miss, never an error the visitor sees.
     return null;
   }
+}
+
+/** The baked copy to answer with, put into the colo under its own revision and the fixed name so the isolates beside this one find it there. */
+async function readBakedSnapshot(origin: string, key: string): Promise<Stored | null> {
+  const baked = await bakedSnapshot(origin, key);
+  if (!baked) return null;
+  const publish = publishToColo(origin, key, baked.stored.revision, baked.serialized);
+  try {
+    waitUntil(publish);
+  } catch {
+    // No request context; the puts are already running.
+  }
+  return baked.stored;
 }
 
 // Which shards a request is about.
@@ -1208,11 +1210,17 @@ const boxBinds = (south: number, north: number, west: number, east: number) =>
 const inList = (values: readonly string[]) => JSON.stringify(values);
 const IN_LIST = "IN (SELECT value FROM json_each(?))";
 
+/** `key` read from D1 whole. The dear way, and the last one tried: see currentSnapshot. */
 async function buildSnapshot(key: string): Promise<Stored> {
   if (key === META_KEY) return buildMeta();
   const spec = shardSpec(key);
   if (!spec) throw new Error(`no such deals shard: ${key}`);
-  return buildShard(key, spec);
+  // In one batch, which D1 answers as one transaction: the revision is the one these deals are at.
+  // Their branches are read after it and may be newer, which costs the deal a second read when its
+  // change is next looked for, and cannot lose one.
+  const builtAt = Date.now();
+  const [at, deals] = await batched<[RevisionRow, DealRow]>([env.DB.prepare(REVISION_SQL), dealsRead(spec)]);
+  return { key, ...(await withBranches(spec, deals.results)), builtAt, expiresAt: builtAt + SNAPSHOT_TTL_MS, revision: revisionOf(at.results[0]) };
 }
 
 // The columns every shard's deals carry; `SELECT d.*` first, so the deals table's own columns lead
@@ -1229,18 +1237,23 @@ const DEAL_COLUMNS = () => {
   const underReview = underReviewSql("d");
   return `d.*,COALESCE(r.name,d.restaurant) canonical_restaurant,r.website restaurant_website,r.photo_url restaurant_photo_url,r.logo_url restaurant_logo_url,r.country restaurant_country,r.footprint restaurant_footprint,r.locator_url restaurant_locator_url,r.phone restaurant_phone,r.amenities,r.dietary_options,r.accessibility,r.id canonical_restaurant_id,r.is_chain,r.hidden_gem,r.national_chain,r.brand,r.service_style,COALESCE(r.vertical,'restaurant') vertical,l.latitude,l.longitude,l.timezone,l.country,l.region,l.id eligible_location_id,l.neighborhood,l.official_url location_website,s.days schedule_days,s.start_time,s.end_time,s.recurring,(SELECT COUNT(*) FROM favorites f WHERE f.deal_id=d.id) save_count,CASE WHEN ${underReview} THEN 'stale' WHEN d.verification_status='verified' AND julianday('now')-julianday(d.verified_at)>30 THEN 'stale' ELSE d.verification_status END effective_verification_status,${underReview} under_review,(SELECT COUNT(*) FROM deal_locations dl WHERE dl.deal_id=d.id AND dl.eligibility='confirmed') confirmed_rows,EXISTS(SELECT 1 FROM restaurant_locations x WHERE x.restaurant_id=d.restaurant_id AND x.address=d.address AND x.status='operating' AND NOT EXISTS(SELECT 1 FROM deal_locations dl WHERE dl.deal_id=d.id AND dl.location_id=x.id)) own_confirmed`;
 };
-const DEAL_FROM = "FROM deals d LEFT JOIN restaurants r ON r.id=d.restaurant_id LEFT JOIN restaurant_locations l ON l.id=d.location_id LEFT JOIN deal_schedules s ON s.id=(SELECT id FROM deal_schedules WHERE deal_id=d.id ORDER BY id LIMIT 1)";
-const DEAL_ORDER = "ORDER BY d.sponsored DESC,d.verified_at DESC,d.restaurant";
+const DEAL_JOINS = "LEFT JOIN restaurants r ON r.id=d.restaurant_id LEFT JOIN restaurant_locations l ON l.id=d.location_id LEFT JOIN deal_schedules s ON s.id=(SELECT id FROM deal_schedules WHERE deal_id=d.id ORDER BY id LIMIT 1)";
 
+const ascending = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 /**
- * The branches of `restaurants` an operating branch each, as a shard carries them: `where` narrows
- * them (a bounding box, or a sample per region), and the deals' own branches come whatever it says.
+ * The order of a shard's deals: sponsored, then the most recently checked, then by name. A request
+ * ranks what it answers with; this is what settles its ties, and the id settles this one's, so that
+ * a shard is in one order whether it was read whole or put together by carryShard.
  */
+const inShardOrder = (a: DealBase, b: DealBase) =>
+  Number(b.sponsored || 0) - Number(a.sponsored || 0) || ascending(b.verified_at || "", a.verified_at || "") || ascending(a.restaurant, b.restaurant) || ascending(a.id, b.id);
+
+/** An operating branch as a shard carries it. See withBranches for `in_reach`, which every read of one adds. */
 const BRANCH_COLUMNS = "l.id location_id,l.restaurant_id,l.address,l.city,l.region,l.country,l.postal_prefix,l.latitude,l.longitude,l.official_url,CASE WHEN l.geo_precision='city' THEN 1 ELSE 0 END approximate";
 
 /**
  * Several statements as one D1 batch, each answered in its place; a null is a statement not worth
- * sending, answered empty. One subrequest for all of them - see where buildShard reads.
+ * sending, answered empty. One subrequest for all of them - see where withBranches reads.
  */
 async function batched<T extends unknown[]>(statements: Array<D1PreparedStatement | null>): Promise<{ [K in keyof T]: D1Result<T[K]> }> {
   const sent = statements.filter((statement): statement is D1PreparedStatement => statement !== null);
@@ -1249,33 +1262,63 @@ async function batched<T extends unknown[]>(statements: Array<D1PreparedStatemen
   return statements.map((statement) => (statement ? answers[next++] : { results: [], success: true, meta: {} })) as { [K in keyof T]: D1Result<T[K]> };
 }
 
-/** The deals of one shard and everything they refer to, read from D1 and built. */
-async function buildShard(key: string, spec: ShardSpec): Promise<DealsShard> {
-  // Read alongside the rest, not before it: taken after the reads, a write landing mid-build would
-  // be stamped as already included and the next revision check would see nothing to do. Taken with
-  // them, the worst case is a revision older than the rows, which costs one extra rebuild and
-  // cannot lose a change.
-  const select = `SELECT ${DEAL_COLUMNS()} ${DEAL_FROM} WHERE ${publicDealPredicate}`;
-  let dealsRead: D1PreparedStatement;
+/** Deals and restaurants that have changed since a shard was read - see carryShard. */
+type Changed = { deals: string[]; restaurants: string[] };
+/** What is read of a shard: its deals and their translations. */
+type ShardDeals = Pick<DealsShard, "bases" | "translationsByDeal">;
+
+/**
+ * The deals of one shard, in full: every one, or with `changed` those of the changed that are the
+ * shard's now.
+ *
+ * Which deals is settled first, as a list of ids, and only those are then read: a deal's row here is
+ * a dozen lookups across six tables. `picked CROSS JOIN deals` is how SQLite is told to do it in
+ * that order. D1 has no current statistics for it to choose by, and left to choose it walked every
+ * live deal and all it joins to find the thirty in one map cell.
+ */
+function dealsRead(spec: ShardSpec, changed?: Changed): D1PreparedStatement {
+  // For the country shards: every live deal, narrowed by `belongs`.
+  let picked = "SELECT id FROM deals WHERE status='live'";
+  let belongs = "";
+  let binds: unknown[] = [];
   if (spec.kind === "cell") {
     // A deal is in a cell when it is confirmed at a branch inside it: at its own branch, at every
-    // branch of its chain for a brand-wide deal, or at one its deal_locations rows confirm. The
-    // branches in the cell are found first, by the (latitude, longitude) index (drizzle/0139), and
-    // each test below is a lookup against that small set.
+    // branch of its chain for a brand-wide deal, or at one its deal_locations rows confirm. Read
+    // whole, that is asked from the branches: the cell's are found by the (latitude, longitude)
+    // index (drizzle/0139) and lead to their deals. Asked of a handful of changed deals, each looks
+    // up its own branches instead.
     const box = boxBinds(spec.south, spec.north, spec.west, spec.east);
-    dealsRead = env.DB.prepare(
-      `WITH here AS (SELECT id,restaurant_id FROM restaurant_locations WHERE status='operating' AND latitude BETWEEN ? AND ? AND longitude BETWEEN ? AND ?) ${select} AND d.location_scope IS NOT 'national' AND (d.location_id IN (SELECT id FROM here) OR (d.location_scope='brand' AND d.restaurant_id IN (SELECT restaurant_id FROM here)) OR d.id IN (SELECT dl.deal_id FROM deal_locations dl WHERE dl.eligibility='confirmed' AND dl.location_id IN (SELECT id FROM here))) ${DEAL_ORDER}`,
-    ).bind(...box);
+    const inside = "x.status='operating' AND x.latitude BETWEEN ? AND ? AND x.longitude BETWEEN ? AND ?";
+    if (changed) {
+      belongs = ` AND d.location_scope IS NOT 'national' AND (EXISTS(SELECT 1 FROM restaurant_locations x WHERE x.id=d.location_id AND ${inside}) OR (d.location_scope='brand' AND EXISTS(SELECT 1 FROM restaurant_locations x WHERE x.restaurant_id=d.restaurant_id AND ${inside})) OR EXISTS(SELECT 1 FROM deal_locations dl CROSS JOIN restaurant_locations x ON x.id=dl.location_id WHERE dl.deal_id=d.id AND dl.eligibility='confirmed' AND ${inside}))`;
+      binds = [...box, ...box, ...box];
+    } else {
+      picked = `WITH here AS MATERIALIZED (SELECT x.id,x.restaurant_id FROM restaurant_locations x WHERE ${inside})
+        SELECT d.id FROM here CROSS JOIN deals d ON d.location_id=here.id AND d.status='live'
+        UNION SELECT d.id FROM (SELECT DISTINCT restaurant_id FROM here) chains CROSS JOIN deals d ON d.restaurant_id=chains.restaurant_id AND d.status='live' AND d.location_scope='brand'
+        UNION SELECT dl.deal_id FROM here CROSS JOIN deal_locations dl ON dl.location_id=here.id AND dl.eligibility='confirmed'`;
+      belongs = " AND d.location_scope IS NOT 'national'";
+      binds = box;
+    }
   } else if (spec.kind === "country") {
-    dealsRead = env.DB.prepare(`${select} AND d.location_scope IS NOT 'national' AND l.country=? ${DEAL_ORDER}`).bind(spec.country);
+    belongs = " AND d.location_scope IS NOT 'national' AND l.country=?";
+    binds = [spec.country];
   } else if (spec.kind === "national") {
-    dealsRead = env.DB.prepare(`${select} AND d.location_scope='national' AND r.country=? ${DEAL_ORDER}`).bind(spec.country);
+    belongs = " AND d.location_scope='national' AND r.country=?";
+    binds = [spec.country];
   } else {
-    const list = inList(spec.ids);
-    dealsRead = env.DB.prepare(`${select} AND (d.id ${IN_LIST} OR d.slug ${IN_LIST}) ${DEAL_ORDER}`).bind(list, list);
+    picked = `SELECT value FROM json_each(?) UNION SELECT id FROM deals WHERE slug ${IN_LIST}`;
+    binds = [inList(spec.ids), inList(spec.ids)];
   }
-  const [revision, publicRows] = await Promise.all([readRevision(), dealsRead.all<DealRow>()]);
-  const rows = publicRows.results;
+  if (changed) {
+    picked = `SELECT value FROM json_each(?) UNION SELECT id FROM deals WHERE restaurant_id ${IN_LIST}`;
+    binds = [inList(changed.deals), inList(changed.restaurants), ...binds];
+  }
+  return env.DB.prepare(`WITH picked(id) AS (${picked}) SELECT ${DEAL_COLUMNS()} FROM picked CROSS JOIN deals d ON d.id=picked.id ${DEAL_JOINS} WHERE ${publicDealPredicate}${belongs}`).bind(...binds);
+}
+
+/** Those deals with everything they refer to - branches, eligibility, search terms, translations - read from D1 and built. */
+async function withBranches(spec: ShardSpec, rows: DealRow[]): Promise<ShardDeals> {
   const dealIds = rows.map((row) => row.id);
   const restaurantIds = [...new Set(rows.flatMap((row) => (row.restaurant_id && row.location_scope !== "national" ? [row.restaurant_id] : [])))];
   const ownIds = [...new Set(rows.flatMap((row) => (row.location_id && row.location_scope !== "national" ? [row.location_id] : [])))];
@@ -1283,7 +1326,10 @@ async function buildShard(key: string, spec: ShardSpec): Promise<DealsShard> {
   // needed, and a 'national' one has no branches at all.
   const perBranchIds = rows.filter((row) => !["brand", "national"].includes(String(row.location_scope || ""))).map((row) => row.id);
 
-  // The branches each deal carries - see DealsShard for what each kind holds.
+  // The branches each deal carries: the ones in the shard's reach (see DealsShard for what that is of
+  // each kind) and its own wherever that is. `in_reach` tells the two apart, because a restaurant's
+  // branches are read once for all its deals and what one deal carries must not depend on which
+  // others were read with it: carryShard reads the changed ones alone.
   let branchesRead: D1PreparedStatement | null;
   if (!restaurantIds.length) {
     branchesRead = null;
@@ -1293,12 +1339,12 @@ async function buildShard(key: string, spec: ShardSpec): Promise<DealsShard> {
       : { south: spec.point!.latitude, north: spec.point!.latitude, west: spec.point!.longitude, east: spec.point!.longitude, latitude: spec.point!.latitude };
     const span = degreesAt(reach.latitude, CELL_BRANCH_REACH_KM);
     branchesRead = env.DB.prepare(
-      `SELECT ${BRANCH_COLUMNS} FROM restaurant_locations l WHERE l.status='operating' AND l.restaurant_id ${IN_LIST} AND ((l.latitude BETWEEN ? AND ? AND l.longitude BETWEEN ? AND ?) OR l.id ${IN_LIST})`,
-    ).bind(inList(restaurantIds), ...boxBinds(reach.south - span.lat, reach.north + span.lat, reach.west - span.lng, reach.east + span.lng), inList(ownIds));
+      `SELECT * FROM (SELECT ${BRANCH_COLUMNS},l.latitude BETWEEN ? AND ? AND l.longitude BETWEEN ? AND ? in_reach FROM restaurant_locations l WHERE l.status='operating' AND l.restaurant_id ${IN_LIST}) WHERE in_reach OR location_id ${IN_LIST}`,
+    ).bind(...boxBinds(reach.south - span.lat, reach.north + span.lat, reach.west - span.lng, reach.east + span.lng), inList(restaurantIds), inList(ownIds));
   } else {
     branchesRead = env.DB.prepare(
-      `SELECT ${BRANCH_COLUMNS} FROM (SELECT l.*,ROW_NUMBER() OVER (PARTITION BY l.restaurant_id,l.region ORDER BY l.id) sampled FROM restaurant_locations l WHERE l.status='operating' AND l.restaurant_id ${IN_LIST}) l WHERE l.sampled<=? OR l.id ${IN_LIST}`,
-    ).bind(inList(restaurantIds), BRANCHES_PER_REGION, inList(ownIds));
+      `SELECT * FROM (SELECT ${BRANCH_COLUMNS},ROW_NUMBER() OVER (PARTITION BY l.restaurant_id,l.region ORDER BY l.id)<=? in_reach FROM restaurant_locations l WHERE l.status='operating' AND l.restaurant_id ${IN_LIST}) WHERE in_reach OR location_id ${IN_LIST}`,
+    ).bind(BRANCHES_PER_REGION, inList(restaurantIds), inList(ownIds));
   }
   // As one batch: one subrequest of the fifty a request has, where five statements would be five.
   // An empty list reads nothing - a statement that would match nothing is not sent.
@@ -1330,7 +1376,102 @@ async function buildShard(key: string, spec: ShardSpec): Promise<DealsShard> {
   }, new Map<string, Partial<Record<SupportedLocale, DealTranslationRow>>>());
   const branchTotals = new Map(totalRows.results.map((row) => [row.restaurant_id, Number(row.n)]));
   const bases = buildBases(rows.map(normalizePlace), branchRows.results.map(normalizePlace), eligibilityRows.results, termsByDeal, branchTotals);
-  return { key, bases, translationsByDeal, expiresAt: Date.now() + SNAPSHOT_TTL_MS, revision };
+  return { bases: bases.sort(inShardOrder), translationsByDeal };
+}
+
+const readDeals = async (spec: ShardSpec, changed?: Changed) => withBranches(spec, (await dealsRead(spec, changed).all<DealRow>()).results);
+
+// Bringing a copy up to date.
+//
+// A shard is not read again because something changed: the deals that changed are, and put in their
+// place. drizzle/0202 records every write to a live deal, and to anything one is built from, in the
+// order they were made; a copy knows how far along that order it was read. One corrected price is
+// then a hundred rows or so per copy in use, where reading the copies again was a hundred and sixty
+// thousand - as often as every five minutes (REVISION_SHARED_MS) while staff were working, against
+// the five million a day D1's free plan answers (docs/D1-BUDGET.md).
+
+/**
+ * What a copy read at change ?1 and moment ?2 has not seen: the changes since, and the deals whose
+ * publish_at has passed since. The minute is for the Worker's clock and D1's not being one clock.
+ */
+const CHANGES_SQL =
+  "SELECT entity_type,entity_id FROM catalog_changes WHERE seq>?1" +
+  " UNION ALL SELECT 'deal',id FROM deals WHERE publish_at IS NOT NULL AND datetime(publish_at)>datetime(?2,'-1 minute') AND datetime(publish_at)<=datetime('now')" +
+  " LIMIT ?3";
+
+/** How many changes any shard is carried over, however few deals it holds. */
+const CARRY_AT_LEAST = 50;
+
+/**
+ * `stored` at the data's current revision, for the price of what changed since it was read; or null
+ * when it has to be read whole. That is once it is past its TTL, and once more has changed than the
+ * shard holds, as after a migration that touched every deal: reading the shard is then the cheaper
+ * of the two.
+ */
+async function carryShard(stored: DealsShard): Promise<DealsShard | null> {
+  const spec = shardSpec(stored.key), since = changeOf(stored.revision);
+  if (!spec || since === null || stored.expiresAt <= Date.now()) return null;
+  const most = Math.max(CARRY_AT_LEAST, stored.bases.length);
+  // One transaction again: the list of changes is complete up to exactly this revision.
+  const [at, listed] = await batched<[RevisionRow, { entity_type: string; entity_id: string }]>([
+    env.DB.prepare(REVISION_SQL),
+    env.DB.prepare(CHANGES_SQL).bind(since, new Date(stored.builtAt).toISOString(), most + 1),
+  ]);
+  const revision = revisionOf(at.results[0]);
+  // Behind the copy, which only a database put back to an earlier moment is: its list of changes is
+  // then not the one the copy was reading.
+  if (Number(changeOf(revision)) < since || listed.results.length > most) return null;
+  if (!listed.results.length) return { ...stored, revision };
+  const ofType = (type: string) => [...new Set(listed.results.flatMap((row) => (row.entity_type === type ? [row.entity_id] : [])))];
+  const changed: Changed = { deals: ofType("deal"), restaurants: ofType("restaurant") };
+  const read = await readDeals(spec, changed);
+  // Everything the changes touched goes, whether it is read again or not: a deal that ended, moved
+  // out of the cell or was deleted is in the list and not in the answer.
+  const deals = new Set(changed.deals), restaurants = new Set(changed.restaurants);
+  const translationsByDeal = new Map(stored.translationsByDeal);
+  const kept = stored.bases.filter((base) => {
+    const stays = !deals.has(base.id) && !(base.restaurant_id && restaurants.has(base.restaurant_id));
+    if (!stays) translationsByDeal.delete(base.id);
+    return stays;
+  });
+  for (const [id, translations] of read.translationsByDeal) translationsByDeal.set(id, translations);
+  return { ...stored, bases: [...kept, ...read.bases].sort(inShardOrder), translationsByDeal, revision };
+}
+
+/** How long the meta shard's counts may stand while the deals they count are being edited. */
+const META_RECOUNT_MS = 60 * 60_000;
+
+/**
+ * The same for the meta shard, whose counts no list of changes can bring up to date: they are taken
+ * over every public deal, nine thousand rows. They are the home page's "N restaurants, M cities",
+ * where the markets are and the newest check, and one edit makes none of them wrong - so while
+ * deals are being edited they are taken again once an hour, not once an edit. A new market or a
+ * folded duplicate is not a count: it decides what a search finds, and is read at once.
+ */
+async function carryMeta(stored: DealsMeta): Promise<DealsMeta | null> {
+  const until = Math.min(stored.expiresAt, stored.builtAt + META_RECOUNT_MS);
+  if (until <= Date.now()) return null;
+  const revision = await readRevision();
+  return sameMarkets(revision, stored.revision) ? { ...stored, revision, expiresAt: until } : null;
+}
+
+const carry = (stored: Stored): Promise<Stored | null> => (isMeta(stored) ? carryMeta(stored) : carryShard(stored));
+
+/**
+ * `key` at the data's current revision: the copy in hand carried forward, else the one the deploy
+ * baked, else read from D1 whole. The baked copy is what a migration's thousand changes and an
+ * expired copy are both answered with, being at most a day old and past every migration of its own
+ * deploy.
+ */
+async function currentSnapshot(cacheOrigin: string, key: string, inHand: Stored | null): Promise<Stored> {
+  if (inHand) {
+    const carried = await carry(inHand);
+    if (carried) return carried;
+    const baked = (await bakedSnapshot(cacheOrigin, key))?.stored;
+    const fromBaked = baked && baked.builtAt > inHand.builtAt ? await carry(baked) : null;
+    if (fromBaked) return fromBaked;
+  }
+  return buildSnapshot(key);
 }
 
 // City and region are normalized here, at the edge of the snapshot, rather than at each of the
@@ -1386,17 +1527,18 @@ interface MetaRow {
  * hundred a shard's deals carry - and nothing per branch.
  */
 async function buildMeta(): Promise<DealsMeta> {
-  const [revision, rows, coverageRows, aliasRows] = await Promise.all([
-    readRevision(),
+  const builtAt = Date.now();
+  const [at, rows, coverageRows, aliasRows] = await batched<[RevisionRow, MetaRow, MarketCoverageRow, { alias_id: string; canonical_deal_id: string }]>([
+    env.DB.prepare(REVISION_SQL),
     env.DB.prepare(
       `SELECT d.id,d.city,d.address,d.restaurant_id,d.location_scope,d.verification_status,d.verified_at,COALESCE(r.name,d.restaurant) restaurant,d.title,d.price,d.description,d.category,d.cuisine,d.terms,d.restrictions,d.schedule,r.id canonical_restaurant_id,r.is_chain,r.national_chain,r.country restaurant_country,l.latitude,l.longitude,l.region,l.country FROM deals d LEFT JOIN restaurants r ON r.id=d.restaurant_id LEFT JOIN restaurant_locations l ON l.id=d.location_id WHERE ${publicDealPredicate}`,
-    ).all<MetaRow>(),
-    env.DB.prepare("SELECT * FROM market_coverage").all<MarketCoverageRow>(),
-    env.DB.prepare("SELECT alias_id,canonical_deal_id FROM deal_aliases").all<{ alias_id: string; canonical_deal_id: string }>(),
+    ),
+    env.DB.prepare("SELECT * FROM market_coverage"),
+    env.DB.prepare("SELECT alias_id,canonical_deal_id FROM deal_aliases"),
   ]);
   // Followed to the end, so a duplicate folded into a deal that was itself folded later still finds
   // the survivor. Bounded, because a loop written by hand in a SQL console must not hang a build.
-  const aliasTargets = new Map((aliasRows.results || []).map((row) => [row.alias_id, row.canonical_deal_id] as const));
+  const aliasTargets = new Map(aliasRows.results.map((row) => [row.alias_id, row.canonical_deal_id] as const));
   const aliases = new Map<string, string>();
   for (const [alias, first] of aliasTargets) {
     let target = first;
@@ -1416,8 +1558,8 @@ async function buildMeta(): Promise<DealsMeta> {
   let latestSourceCheck: string | null = null, latestMs = -Infinity;
   for (const row of places) {
     if (row.verification_status !== "verified" && row.verification_status !== "stale") continue;
-    const at = row.verified_at ? parseSqlTimestamp(row.verified_at).getTime() : NaN;
-    if (Number.isFinite(at) && at > latestMs) { latestMs = at; latestSourceCheck = row.verified_at; }
+    const checked = row.verified_at ? parseSqlTimestamp(row.verified_at).getTime() : NaN;
+    if (Number.isFinite(checked) && checked > latestMs) { latestMs = checked; latestSourceCheck = row.verified_at; }
   }
   return {
     key: META_KEY,
@@ -1427,8 +1569,9 @@ async function buildMeta(): Promise<DealsMeta> {
     countries,
     counts: { all: catalogCounts(places, false), separate: catalogCounts(places, true) },
     latestSourceCheck,
-    expiresAt: Date.now() + SNAPSHOT_TTL_MS,
-    revision,
+    builtAt,
+    expiresAt: builtAt + SNAPSHOT_TTL_MS,
+    revision: revisionOf(at.results[0]),
   };
 }
 
@@ -1561,7 +1704,8 @@ function buildBases(
     // back with exactly one row, so this is also the single-location path; the empty-array
     // fallback only fires for a deal with no restaurant_id at all, or whose chain has no branch in
     // reach of this shard.
-    const branches = (deal.restaurant_id && branchesByRestaurant.get(deal.restaurant_id)) || [];
+    const branches = ((deal.restaurant_id && branchesByRestaurant.get(deal.restaurant_id)) || [])
+      .filter((branch) => branch.in_reach || branch.location_id === deal.location_id);
     const explicit = eligibilityByDeal.get(deal.id);
     const locations: NormalizedLocation[] = branches.length
       ? branches.map((branch) => { const [eligibility, source] = eligibilityAt(deal, explicit, branch); return locationOf(branch, eligibility, source, deal); })
@@ -1584,15 +1728,19 @@ function buildBases(
   });
 }
 
-function refreshSnapshot(cacheOrigin: string, key: string): Promise<Stored> {
+/** `key` at the data's current revision, starting from `inHand` where there is a copy: see currentSnapshot. */
+function refreshSnapshot(cacheOrigin: string, key: string, inHand: Stored | null): Promise<Stored> {
   const running = buildsInFlight.get(key);
   if (running && Date.now() - running.startedAt < SNAPSHOT_BUILD_DEADLINE_MS) return running.promise;
-  const build: Promise<Stored> = buildSnapshot(key)
+  const build: Promise<Stored> = currentSnapshot(cacheOrigin, key, inHand)
     .then((stored) => {
       hold(stored);
       // Fresher than the colo's record, which may be five minutes old: a shard built from D1 at a
       // revision the colo has not learned yet is the current one, not a stale one to catch up.
       if (stored.revision) knownRevision = stored.revision;
+      // Every time, also when the changes were all to deals in some other shard and this one is only
+      // the copy it was with a later revision on it. Unpublished, each isolate to start after it would
+      // go through the same list of changes again, and the list grows all day.
       writeSharedSnapshot(cacheOrigin, stored);
       return stored;
     })
@@ -1605,15 +1753,14 @@ function refreshSnapshot(cacheOrigin: string, key: string): Promise<Stored> {
 }
 
 /**
- * Brings one shard up to date, preferring a copy another isolate in the colo has already built over
- * building one from D1, and a copy another colo built over that.
+ * Brings one shard up to date, preferring a copy another isolate in the colo has already brought up
+ * to date over asking D1, and a copy another colo has over that.
  *
  * Both ways a shard goes out of date used to go straight to a rebuild: a revision change, and the
  * TTL running out. Every isolate in a colo reaches either at about the same moment, so each one
  * read the whole catalogue out of D1 to build the same thing its neighbour had just published to
  * the Cache API under the same key. The shared copy is consulted first on every path, and D1 is
- * asked only when nobody has built this revision yet - or when the copy there is itself past its
- * TTL.
+ * asked only when nobody is at this revision yet - or when the copy there is itself past its TTL.
  *
  * Single-flight per shard, with the same deadline as the build, for the same reason: once the TTL
  * has run out every request comes through here until one of them finishes.
@@ -1639,37 +1786,45 @@ function catchUp(cacheOrigin: string, key: string): Promise<Stored> {
         }
       }
     }
-    // Nobody has built this revision yet, or the revision could not be learned - D1 may be refusing
+    // Nobody is at this revision yet, or the revision could not be learned - D1 may be refusing
     // reads, which is when this path matters most. Any copy there is answers this request: the one
-    // published under the fixed name in this colo, then whatever R2 holds, then the file the deploy
-    // baked. Knowingly stale, by at most the time since the last write, and the current revision is
-    // built behind the request rather than inside it.
+    // this isolate holds, the one published under the fixed name in this colo, then whatever R2
+    // holds, then the file the deploy baked. Knowingly stale, by at most the time since the last
+    // write, and brought up to date behind the request rather than inside it.
     //
     // It used to be built inside it: a revision nobody had built yet went straight to D1, so the
     // first reader of every shard after every staff edit - and every reader in a colo that had
     // nothing - paid the whole build, fifty to two hundred milliseconds of CPU on an allowance of
     // ten. A visitor is owed deals, not the freshest possible deals, and the difference is bounded
-    // by the rebuild landing seconds later; D1 is read inside a request only when there is no copy
+    // by the change landing seconds later; D1 is read inside a request only when there is no copy
     // of a shard anywhere, which a deploy's baked files make the exception.
-    const stale = (await readFallbackSnapshot(cacheOrigin, key)) ?? (await readGlobalSnapshot(cacheOrigin, key, null)) ?? (await readBakedSnapshot(cacheOrigin, key));
-    if (!stale) return refreshSnapshot(cacheOrigin, key);
+    const stale = held.get(key) ?? (await readFallbackSnapshot(cacheOrigin, key)) ?? (await readGlobalSnapshot(cacheOrigin, key, null)) ?? (await readBakedSnapshot(cacheOrigin, key));
+    if (!stale) return refreshSnapshot(cacheOrigin, key, null);
     hold(stale);
-    if (revision && stale.revision !== revision) refreshBehind(cacheOrigin, key);
+    // Out of date by a change, or past its TTL at a revision nothing has moved since.
+    if (revision && (stale.revision !== revision || stale.expiresAt <= Date.now())) refreshBehind(cacheOrigin, key, stale);
     return stale;
   })().finally(() => { if (catchUpsInFlight.get(key)?.promise === attempt) catchUpsInFlight.delete(key); });
   catchUpsInFlight.set(key, { promise: attempt, startedAt: Date.now() });
   return attempt;
 }
 
-/** The current revision of `key` built from D1 behind the request, never awaited by it. */
-function refreshBehind(cacheOrigin: string, key: string) {
-  const build = refreshSnapshot(cacheOrigin, key).catch(() => {});
+/** `stale` brought to the current revision behind the request, never awaited by it. */
+function refreshBehind(cacheOrigin: string, key: string, stale: Stored) {
+  const build = refreshSnapshot(cacheOrigin, key, stale).catch(() => {});
   try {
     waitUntil(build);
   } catch {
     // No request context to hang it on; the build is running either way.
   }
 }
+
+/**
+ * How many of the held shards a moved revision brings up to date at once: the meta shard and the few
+ * the last requests read. The rest wait until somebody asks for them. It was every shard held, up to
+ * HELD_MAX, and each is up to eight of the fifty subrequests one request may make.
+ */
+const CAUGHT_UP_AT_ONCE = 4;
 
 /**
  * Has the data changed under the shards we are holding?
@@ -1692,11 +1847,12 @@ function checkRevision(cacheOrigin: string) {
         .then((revision) => {
           // An empty revision means the query failed to produce one; moving to that would rebuild forever.
           if (!revision || revision === knownRevision) return;
+          // The colo's record may be five minutes old, and this isolate may have been to D1 since.
+          if (Number(changeOf(revision)) < Number(changeOf(knownRevision))) return;
           knownRevision = revision;
-          // Every shard held at the old revision is caught up now, behind this request, rather than
-          // behind the next request about each: an edit staff just made is then in hand for the
-          // next request, and a shard nobody asks for again costs one shared-cache read.
-          const behind = [...held.values()].filter((stored) => stored.revision !== revision);
+          // The shards in use are caught up now, behind this request, rather than behind the next
+          // request about each: an edit staff just made is then in hand for the next request.
+          const behind = [...held.values()].slice(-CAUGHT_UP_AT_ONCE).filter((stored) => stored.revision !== revision);
           return Promise.allSettled(behind.map((stored) => catchUp(cacheOrigin, stored.key)));
         })
         .catch(() => {}),
@@ -1718,8 +1874,8 @@ async function loadSnapshot(cacheOrigin: string, key: string): Promise<Stored> {
     // Current while it names the revision this isolate knows, or while nobody knows one.
     if ((!knownRevision || stored.revision === knownRevision) && stored.expiresAt > Date.now()) return stored;
     // Stale but present: serve it now and let a single background catch-up replace it. Without
-    // this, a concurrent burst arriving right as the revision moves would all block together on a
-    // fresh rebuild, a stampede that can push the Worker past its resource limits under load.
+    // this, a concurrent burst arriving right as the revision moves would all block together on the
+    // same reads, a stampede that can push the Worker past its resource limits under load.
     try { waitUntil(catchUp(cacheOrigin, key)); } catch { /* no request context */ }
     return stored;
   }
@@ -1745,7 +1901,7 @@ async function loadMeta(cacheOrigin: string): Promise<DealsMeta> {
  * The deals of several shards as one list, each deal once. A deal confirmed at branches in two cells
  * is in both; the first copy met is kept, which is why cellsWithin puts the reader's own cell first.
  */
-function mergeShards(shards: readonly DealsShard[]): DealBase[] {
+function mergeShards(shards: readonly ShardDeals[]): DealBase[] {
   if (shards.length === 1) return shards[0].bases;
   const seen = new Set<string>();
   const bases: DealBase[] = [];
@@ -2263,9 +2419,9 @@ export async function GET(request: Request) {
   const promotionCountry = [requestedShardCountry, shardCountry(String(resolvedLocation?.country || "").toUpperCase())]
     .find((country) => country && meta.countries.includes(country)) || null;
   const promotionRegion = String(requestedProvince || resolvedLocation?.region || deviceRegion || "").toUpperCase();
-  let shards: DealsShard[];
+  let shards: ShardDeals[];
   if (ids.size) {
-    shards = [await buildShard("ids", { kind: "ids", ids: [...wantedIds], point: origin })];
+    shards = [await readDeals({ kind: "ids", ids: [...wantedIds], point: origin })];
   } else if (nationalOnly) {
     const marketCountry = requestedShardCountry || shardCountry(String(resolvedLocation?.country || "").toUpperCase());
     const keys = (marketCountry ? [marketCountry] : meta.countries).map(nationalKey);

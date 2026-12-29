@@ -94,5 +94,5 @@ test("the page sends a removed deal to its city's guide before any 404", () => {
   const redirect = page.indexOf("if (deal?.removed_after_public)");
   const missing = page.indexOf('if (!deal || deal.page_visibility === "hidden") notFound();');
   assert.ok(redirect > 0 && missing > redirect, "the redirect comes before the 404");
-  assert.match(page.slice(redirect, missing), /permanentRedirect\(`\/en\$\{await cityGuideOrIndex\(env\.DB, deal\.branch_city \? \{ name: deal\.branch_city, region: deal\.region, country: deal\.country \} : \{ name: deal\.city \}\)\}`\)/);
+  assert.match(page.slice(redirect, missing), /permanentRedirect\(`\/en\$\{await cityGuideOrIndex\(env, deal\.branch_city \? \{ name: deal\.branch_city, region: deal\.region, country: deal\.country \} : \{ name: deal\.city \}\)\}`\)/);
 });

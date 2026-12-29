@@ -60,7 +60,7 @@ export default async function LinksPage({ params }: { params: Promise<{ locale: 
   let cities: GuideCity[] = [];
   let guideCount = 0;
   try {
-    const all = await cachedGuideCities(env.DB);
+    const all = await cachedGuideCities(env);
     guideCount = all.length;
     cities = featuredCities(all);
   } catch (cause) {

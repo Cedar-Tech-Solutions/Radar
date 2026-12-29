@@ -1,5 +1,5 @@
 "use client";
-import { Fragment, useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import {
   Activity,
@@ -35,7 +35,11 @@ import BrandLogo from "../../BrandLogo";
 import RadarMark from "../../RadarMark";
 import CommandPalette, { type Command } from "../../CommandPalette";
 import { adminNavGroups, adminTabs, canOpenTab, groupNavLinks, tabBlurbFor, tabPath, tabTitleFor, type AdminTab } from "./sections";
-import type { ActionErrorBody, AdminActionPayload, AdminData, AdminDeal, ConfirmDialogState } from "./types";
+import type { ActionErrorBody, AdminActionPayload, AdminChangedDeal, AdminData, AdminDeal, ConfirmDialogState } from "./types";
+import {
+  SEARCH_DATA, dataAfterAction, dataAfterDealAction, dataForTab, dataUntouchedBy, heldStatus, holdAnswer, holdChangedDeal,
+  type HeldData, type WorkspaceAnswer, type WorkspaceData,
+} from "./workspace-data";
 import { AdminWorkspaceContext, type AdminWorkspace } from "./workspace";
 import DealEditor from "./DealEditor";
 import { SidebarResizer, SidebarToggle, useStaffSidebar } from "./StaffSidebar";
@@ -87,12 +91,29 @@ type NavLink = {
 // only on-screen choices, never data, and a sign-out reloads the page and empties it.
 const workspaceTabState = new Map<string, unknown>();
 
+const LOAD_FAILED = "The staff workspace could not be loaded. Please try again.";
+/** The actions that change one deal, and of those the ones that can change its status. */
+const DEAL_ACTIONS: ReadonlySet<string> = new Set(["save_deal", "lifecycle", "verify", "sponsorship"]);
+const STATUS_ACTIONS: ReadonlySet<string> = new Set(["save_deal", "lifecycle"]);
+
+/** Asks GET /api/admin for the parts named, and throws when it does not answer. */
+async function readWorkspace(parts: readonly WorkspaceData[], also = ""): Promise<WorkspaceAnswer> {
+  const response = await fetch(`/api/admin?parts=${parts.join(",")}${also}`);
+  if (!response.ok) throw new Error(LOAD_FAILED);
+  return await response.json() as WorkspaceAnswer;
+}
+
 export default function AdminClient({ initialTab }: { initialTab: string }) {
   const [now] = useState(() => Date.now());
-  const [data, setData] = useState<AdminData | null>(null),
+  const [held, setHeld] = useState<HeldData | null>(null),
+    [loads, setLoads] = useState(0),
+    [changed, setChanged] = useState<AdminChangedDeal | null>(null),
     [tab, setTab] = useState(initialTab),
-    // The deal inventory's search box. Held here rather than in DealsTab because the overview and
-    // draft review point it at a deal past the 500 loaded rows as they switch to the inventory.
+    // The filters the section on screen was last opened with (openTab), so that opening it again
+    // with others starts it over and it reads them.
+    [link, setLink] = useState(() => (typeof window === "undefined" ? "" : window.location.search)),
+    // The deal inventory's search box. Held here rather than in DealsTab because the Growth section
+    // fills it in as it switches to the inventory.
     [query, setQuery] = useState(""),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(""),
@@ -110,32 +131,80 @@ export default function AdminClient({ initialTab }: { initialTab: string }) {
     setFieldErrors({});
   }, []);
   const closeEditor = useCallback(() => setEditorSeed(null), []);
+  // LOADING.
+  // Each load reads what the section on screen shows (workspace-data.ts), and its answer is laid over
+  // what is already held. The two refs are the state as the next answer finds it: one can arrive
+  // before the last one has been drawn, or after the reader has moved to another section.
+  const heldRef = useRef<HeldData | null>(null);
+  const tabRef = useRef(initialTab);
   // `search` carries a deep link's filters (?deal=, ?city=, ?region=...) to the tab, which reads
   // them from location.search when it mounts; see geoFromSearch in ui.tsx.
   const openTab = useCallback((nextTab: string, search = "") => {
+    tabRef.current = nextTab;
     setTab(nextTab);
+    setLink(search);
     history.replaceState(null, "", `${tabPath(nextTab as AdminTab)}${search}`);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, []);
-  const load = useCallback(async (): Promise<AdminData | null> => {
+  const hold = useCallback((next: HeldData): AdminData => {
+    heldRef.current = next;
+    setHeld(next);
+    setError("");
+    return next.data;
+  }, []);
+  // Reads the section again after something in it changed. Whatever else is held is out of date from
+  // here on, unless `action` is known not to touch it, and is read again by the section that shows it.
+  const readAgain = useCallback(async (action = ""): Promise<AdminData | null> => {
+    const parts = dataAfterAction(tabRef.current, action);
     try {
-      const response = await fetch("/api/admin");
-      if (!response.ok) throw new Error();
-      const json = await response.json() as AdminData;
-      setData(json);
-      setError("");
-      return json;
+      const answer = await readWorkspace(parts);
+      setLoads((count) => count + 1);
+      return hold(holdAnswer(heldRef.current, answer, [...dataUntouchedBy(action, heldRef.current?.fresh ?? []), ...parts]));
     } catch {
-      setError("The staff workspace could not be loaded. Please try again.");
+      setError(LOAD_FAILED);
       return null;
     }
-  }, []);
+  }, [hold]);
+  const load = useCallback(() => readAgain(), [readAgain]);
+  // Reads what is missing: a section's data as it is opened, the search's records.
+  const loadMissing = useCallback(async (parts: readonly WorkspaceData[]) => {
+    const missing = parts.filter((name) => !heldRef.current?.fresh.has(name));
+    if (heldRef.current && !missing.length) return;
+    const answer = await readWorkspace(missing);
+    hold(holdAnswer(heldRef.current, answer, [...(heldRef.current?.fresh ?? []), ...missing]));
+  }, [hold]);
+  const waiting = !held || dataForTab(tab).some((name) => !held.fresh.has(name));
   useEffect(() => {
-    // Data fetch on mount: setState happens after the awaited fetch resolves, not
-    // synchronously in the effect body — a standard, legitimate data-loading effect.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    load();
-  }, [load]);
+    if (waiting) loadMissing(dataForTab(tab)).catch(() => setError(LOAD_FAILED));
+  }, [waiting, tab, loadMissing]);
+  // Reads one deal again after a change to it, with what the section ranks or lists it in, and lays
+  // that over the rest. Each edit used to read the whole workspace again, and three of those were a
+  // day's allowance of database reads (docs/D1-BUDGET.md).
+  const readChanged = useCallback(async (id: string, { isNew = false, moved = true } = {}): Promise<{ data: AdminData | null; deal: AdminDeal | null }> => {
+    const from = heldRef.current ? heldStatus(heldRef.current, isNew ? undefined : id) : undefined;
+    try {
+      const { changed: now, ...answer } = await readWorkspace(dataAfterDealAction(tabRef.current, moved && from === undefined), `&changed=${encodeURIComponent(id)}`);
+      if (!heldRef.current || !now) return { data: await load(), deal: null };
+      setChanged(now);
+      return {
+        data: hold(holdChangedDeal(heldRef.current, answer, now, tabRef.current, moved ? from : undefined)),
+        deal: now.deals.find((deal) => deal.id === id) ?? null,
+      };
+    } catch {
+      setError(LOAD_FAILED);
+      return { data: null, deal: null };
+    }
+  }, [hold, load]);
+  const refreshDeal = useCallback(async (id: string) => (await readChanged(id)).data, [readChanged]);
+  const findDeal = useCallback(async (id: string): Promise<AdminDeal | null> => {
+    const response = await fetch(`/api/admin?deal_id=${encodeURIComponent(id)}`);
+    if (!response.ok) throw new Error("The deal could not be loaded.");
+    const deal = ((await response.json()) as Pick<AdminData, "deals">).deals[0] ?? null;
+    // Joins the inventory when that is on screen, so an action on it is laid over it like any other.
+    const now = heldRef.current;
+    if (deal && now?.fresh.has("deals") && !now.data.deals.some((row) => row.id === id)) hold({ ...now, data: { ...now.data, deals: [deal, ...now.data.deals] } });
+    return deal;
+  }, [hold]);
   // busyKey overrides the default id-derived key for actions that legitimately carry no id —
   // "accept the next person in line" targets whoever is at the front of the queue.
   const action = useCallback(async (payload: AdminActionPayload, busyKey?: string) => {
@@ -155,34 +224,26 @@ export default function AdminClient({ initialTab }: { initialTab: string }) {
         setFieldErrors(fieldErrorBody?.fields || {});
         throw new Error(fieldErrorBody?.message || (typeof result?.error === "string" ? result.error : "") || "Action failed.");
       }
-      const fresh = await load();
+      const dealId = DEAL_ACTIONS.has(payload.action) ? String(payload.id ?? result.id ?? "") : "";
+      const fresh = dealId
+        ? await readChanged(dealId, { isNew: payload.id === undefined, moved: STATUS_ACTIONS.has(payload.action) })
+        : { data: await readAgain(payload.action), deal: null };
       // 202: an owner-approval action asked for by someone who is not an owner. Nothing has
       // changed yet, so it must not read as saved.
       if (response.status === 202 || result.pending) setNotice(`Nothing has changed yet. ${result.warning || "Sent to an owner for approval."} You can follow it in Admin.`);
       else setNotice(result.warning ? `Changes saved. ${result.warning}` : "Changes saved.");
-      return { data: fresh, id: result.id };
+      return { ...fresh, id: result.id };
     } catch (cause) {
       setNotice(cause instanceof Error ? cause.message : "Action failed.");
       return false as const;
     } finally {
       setBusy("");
     }
-  }, [load]);
-  const endedCount = data?.dealTotals?.expired || 0;
-  // Already ordered oldest-first by the server, so index === place in line.
-  const waitlist = data?.waitlist || [];
-  // Same rationale for the sidebar badges, which each re-filtered a different full list.
-  const navCounts = useMemo(() => ({
-    pendingSuggestions: (data?.suggestions || []).filter((s) => s.status === "pending").length,
-    // Active managers was never a restaurant-facing metric (it's the self-service invite
-    // feature, which almost nobody uses) — missing-photo is the thing this nav item should
-    // actually nudge someone to go fix.
-    missingPhoto: (data?.restaurants || []).filter((r) => !r.photo_url).length,
-    restaurantEdits: (data?.dealChangeRequests || []).length,
-    subscribed: (data?.users || []).filter((u) => u.alerts_enabled).length,
-    openReports: (data?.reports || []).filter((r) => r.status !== "resolved" && r.status !== "rejected").length,
-    openFeedback: (data?.feedback || []).filter((f) => f.status !== "resolved").length,
-  }), [data]);
+  }, [readAgain, readChanged]);
+  const data = held?.data ?? null;
+  // Counted by the server on every load, whichever section it is for (readBadges in
+  // app/api/admin/route.ts), and zero for a queue this role cannot open.
+  const badges = data?.badges;
   const permissions = useMemo(() => new Set(data?.currentUser?.permissions || []), [data?.currentUser?.permissions]);
   const canCreateDeals = permissions.has("create_deals");
   const canPublishDeals = permissions.has("publish_deals");
@@ -215,25 +276,13 @@ export default function AdminClient({ initialTab }: { initialTab: string }) {
   // The tab being shown, or null when this role cannot open it (a stale link, or a role changed
   // while the page was open). The server sends such a role none of the tab's data either.
   const shown = canOpenTab(tab as AdminTab, viewer) ? (tab as AdminTab) : null;
-  const pendingApprovals = (data?.approvals || []).filter((approval) => approval.status === "pending").length;
+  const badge = (count = 0, one: string, many: string) => ({ count, countTitle: `${count} ${count === 1 ? one : many}` });
   const navLinkFor = new Map(
     ([
-      {
-        tab: "overview",
-        label: "Overview",
-        icon: <Activity />,
-        count: data?.staffReminders?.length || 0,
-        countTitle: `${data?.staffReminders?.length || 0} deal reminder${data?.staffReminders?.length === 1 ? "" : "s"} to renew or confirm`,
-      },
-      {
-        tab: "drafts",
-        label: "Draft review",
-        icon: <ClipboardCheck />,
-        count: data?.draftReview?.length || 0,
-        countTitle: `${data?.draftReview?.length || 0} draft${data?.draftReview?.length === 1 ? "" : "s"} waiting to be verified or archived`,
-      },
+      { tab: "overview", label: "Overview", icon: <Activity />, ...badge(badges?.reminders, "deal reminder to renew or confirm", "deal reminders to renew or confirm") },
+      { tab: "drafts", label: "Draft review", icon: <ClipboardCheck />, ...badge(badges?.drafts, "draft waiting to be verified or archived", "drafts waiting to be verified or archived") },
       { tab: "deals", label: "Deal inventory", icon: <Building2 /> },
-      { tab: "ended", label: "Ended & archived", icon: <CalendarX />, count: endedCount, countTitle: `${endedCount} deal${endedCount === 1 ? "" : "s"} past their end date` },
+      { tab: "ended", label: "Ended & archived", icon: <CalendarX />, ...badge(badges?.ended, "deal past its end date", "deals past their end date") },
       {
         tab: "restaurants",
         label: "Restaurants",
@@ -243,48 +292,29 @@ export default function AdminClient({ initialTab }: { initialTab: string }) {
         // actually nudge someone to go fix.
         // A restaurant's edit waiting for review outranks a missing photo: the edit is somebody
         // waiting on Radar, and the photo will keep.
-        count: navCounts.restaurantEdits || navCounts.missingPhoto,
-        countTitle: navCounts.restaurantEdits
-          ? `${navCounts.restaurantEdits} restaurant edit${navCounts.restaurantEdits === 1 ? "" : "s"} waiting for review`
-          : `${navCounts.missingPhoto} restaurant${navCounts.missingPhoto === 1 ? "" : "s"} missing a photo`,
+        ...(badges?.restaurantEdits
+          ? badge(badges.restaurantEdits, "restaurant edit waiting for review", "restaurant edits waiting for review")
+          : badge(badges?.missingPhoto, "restaurant missing a photo", "restaurants missing a photo")),
       },
       { tab: "coverage", label: "Market coverage", icon: <Globe2 /> },
-      { tab: "suggestions", label: "Suggestions", icon: <HeartHandshake />, count: navCounts.pendingSuggestions, countTitle: `${navCounts.pendingSuggestions} suggestion${navCounts.pendingSuggestions === 1 ? "" : "s"} waiting for a decision` },
-      { tab: "reports", label: "Accuracy reports", icon: <Flag />, count: navCounts.openReports, countTitle: `${navCounts.openReports} open report${navCounts.openReports === 1 ? "" : "s"}` },
-      { tab: "feedback", label: "Product feedback", icon: <MessageSquare />, count: navCounts.openFeedback, countTitle: `${navCounts.openFeedback} open feedback item${navCounts.openFeedback === 1 ? "" : "s"}` },
-      {
-            tab: "mail",
-            label: "Mailing list",
-            icon: <Mail />,
-            // Surface the queue rather than the subscriber count — a waitlist entry needs an
-            // action, a subscriber count does not, so it isn't worth a badge at all.
-            count: waitlist.length,
-            countTitle: `${waitlist.length} waiting to be accepted`,
-      },
+      { tab: "suggestions", label: "Suggestions", icon: <HeartHandshake />, ...badge(badges?.suggestions, "suggestion waiting for a decision", "suggestions waiting for a decision") },
+      { tab: "reports", label: "Accuracy reports", icon: <Flag />, ...badge(badges?.reports, "open report", "open reports") },
+      { tab: "feedback", label: "Product feedback", icon: <MessageSquare />, ...badge(badges?.feedback, "open feedback item", "open feedback items") },
+      // Surface the queue rather than the subscriber count — a waitlist entry needs an action, a
+      // subscriber count does not, so it isn't worth a badge at all.
+      { tab: "mail", label: "Mailing list", icon: <Mail />, ...badge(badges?.waitlist, "person waiting to be accepted", "people waiting to be accepted") },
       { tab: "campaigns", label: "Campaigns", icon: <Megaphone /> },
       { tab: "social", label: "Social slides", icon: <GalleryHorizontal /> },
       { tab: "growth", label: "Growth", icon: <TrendingUp /> },
       // Its own entry rather than a corner of Users: approving an affiliate, deciding what they
       // are owed and sending them money are three different jobs on two different permissions,
       // and they were invisible while the program was empty.
-      {
-        tab: "affiliates",
-        label: "Affiliates",
-        icon: <Banknote />,
-        count: pendingCreatorApplications.length,
-        countTitle: `${pendingCreatorApplications.length} application${pendingCreatorApplications.length === 1 ? "" : "s"} waiting`,
-      },
+      { tab: "affiliates", label: "Affiliates", icon: <Banknote />, ...badge(badges?.creatorApplications, "application waiting", "applications waiting") },
       { tab: "sponsorships", label: "Sponsorships", icon: <Sparkles /> },
       { tab: "users", label: "Users", icon: <Users /> },
       { tab: "directory", label: "Staff directory", icon: <Contact /> },
       { tab: "audit", label: "Audit log", icon: <Archive /> },
-      {
-        tab: "admin",
-        label: "Admin",
-        icon: <KeyRound />,
-        count: isOwner ? pendingApprovals : 0,
-        countTitle: `${pendingApprovals} request${pendingApprovals === 1 ? "" : "s"} waiting for an owner`,
-      },
+      { tab: "admin", label: "Admin", icon: <KeyRound />, ...badge(badges?.approvals, "request waiting for an owner", "requests waiting for an owner") },
       { tab: "developer", label: "Developer", icon: <Code2 /> },
     ] as NavLink[])
       // canOpenTab is the same rule the /admin/<section> page enforces on the server, so a link is
@@ -293,19 +323,23 @@ export default function AdminClient({ initialTab }: { initialTab: string }) {
       .map((link) => [link.tab, link] as const),
   );
   // THE WORKSPACE SEARCH. Sections by name, and - once something is typed - the records behind
-  // them: a deal, a restaurant, a member of staff. Each opens where that record is worked on.
+  // them: a deal, a restaurant, a member of staff. Each opens where that record is worked on. The
+  // records are read as the search is opened (SEARCH_DATA), not with every page in case it is.
+  const openSearch = useCallback(() => {
+    loadMissing(SEARCH_DATA).catch(() => setNotice("The search could not load deals, restaurants and staff, so it finds sections only. Close it and open it again to retry."));
+  }, [loadMissing]);
   const searchCommands = useMemo<Command[]>(() => {
     if (!data) return [];
     const tabs: Command[] = adminTabs
       .filter((adminTab) => canOpenTab(adminTab, { role: data.currentUser?.role || "", permissions }))
       .map((adminTab) => ({ id: `tab-${adminTab}`, label: tabTitleFor(adminTab), hint: "Section", keywords: tabBlurbFor(adminTab), run: () => openTab(adminTab) }));
-    const deals: Command[] = data.deals.map((deal) => ({
+    const deals: Command[] = data.dealNames.map((deal) => ({
       id: `deal-${deal.id}`,
       label: `${deal.restaurant} — ${deal.title}`,
       hint: `Deal · ${deal.city || "No single city"} · ${deal.status}`,
       keywords: `${deal.city} ${deal.cuisine || ""} ${deal.id}`,
       onlyWhenSearching: true,
-      run: () => { setQuery(deal.restaurant); openTab(deal.status === "expired" || deal.status === "archived" ? "ended" : "deals", `?deal=${encodeURIComponent(deal.id)}`); },
+      run: () => openTab(deal.status === "expired" || deal.status === "archived" ? "ended" : "deals", `?deal=${encodeURIComponent(deal.id)}`),
     }));
     const restaurants: Command[] = data.restaurants.map((restaurant) => ({
       id: `restaurant-${restaurant.id}`,
@@ -328,6 +362,10 @@ export default function AdminClient({ initialTab }: { initialTab: string }) {
   const workspace = useMemo<AdminWorkspace | null>(() => data && {
     data,
     load,
+    loads,
+    refreshDeal,
+    changed,
+    findDeal,
     action,
     busy,
     setBusy,
@@ -344,7 +382,6 @@ export default function AdminClient({ initialTab }: { initialTab: string }) {
     setConfirmDialog,
     inventoryQuery: query,
     setInventoryQuery: setQuery,
-    navCounts,
     pendingCreatorApplications,
     canCreateDeals,
     canPublishDeals,
@@ -364,7 +401,7 @@ export default function AdminClient({ initialTab }: { initialTab: string }) {
     isAdminPlus,
     tabState,
   }, [
-    data, load, action, busy, notice, fieldErrors, now, permissions, openTab, openEditor, query, navCounts,
+    data, load, loads, refreshDeal, changed, findDeal, action, busy, notice, fieldErrors, now, permissions, openTab, openEditor, query,
     pendingCreatorApplications, canCreateDeals, canPublishDeals, canVerifyDeals, canManageUsers, canManageSponsorships,
     canModerateSuggestions, canModerateFeedback, canManageEmail, canViewAnalytics, canManageFinance, canManageCampaigns,
     canReopenReports, canUseDeveloperTools, canExport, isOwner, isAdminPlus, tabState,
@@ -373,7 +410,7 @@ export default function AdminClient({ initialTab }: { initialTab: string }) {
     return (
       <WorkspaceError icon={<ShieldCheck />} title="The staff workspace didn’t load." message={error} onRetry={load} exit={<Link prefetch={false} href="/">Back to deals</Link>} />
     );
-  if (!data || !workspace)
+  if (!data)
     return <WorkspaceLoading label="Opening the staff workspace…" />;
   return (
     <AdminWorkspaceContext.Provider value={workspace}>
@@ -389,7 +426,7 @@ export default function AdminClient({ initialTab }: { initialTab: string }) {
           </Link>
           <div className="workspace-label">STAFF WORKSPACE</div>
           <div className="sw-search">
-            <CommandPalette commands={searchCommands} placeholder="Search sections, deals, restaurants, staff…" triggerLabel="Search workspace" limit={40} />
+            <CommandPalette commands={searchCommands} onOpen={openSearch} placeholder="Search sections, deals, restaurants, staff…" triggerLabel="Search workspace" limit={40} />
           </div>
           {/* WHAT THE SIDEBAR IS GROUPED BY.
               Purpose, not the shape of the database: somebody opens admin to work on the catalog,
@@ -457,9 +494,13 @@ export default function AdminClient({ initialTab }: { initialTab: string }) {
               Ask an owner or admin if you need it. Everything you can open is in the sidebar.
             </StatePanel>
           )}
+          {/* Drawn once everything it shows has arrived, so no section has to tell an empty list
+              from one still on its way. */}
+          {shown && waiting && <StatePanel kind="loading" title={`Opening ${tabTitleFor(shown)}…`} />}
           {/* One section failing to draw must not take the workspace with it: the boundary keeps
-              the sidebar and every other section usable, and is reset by opening another section. */}
-          <TabBoundary key={shown || "none"} title={tabTitleFor(shown || "overview")}>
+              the sidebar and every other section usable, and is reset by opening another section,
+              or this one with other filters. */}
+          {!waiting && <TabBoundary key={`${shown || "none"}${link}`} title={tabTitleFor(shown || "overview")}>
             {shown === "overview" && <OverviewTab />}
             {shown === "drafts" && <DraftsTab />}
             {(shown === "deals" || shown === "ended") && <DealsTab tab={shown} />}
@@ -479,7 +520,7 @@ export default function AdminClient({ initialTab }: { initialTab: string }) {
             {shown === "directory" && <DirectoryTab />}
             {shown === "admin" && <AdministrationTab />}
             {shown === "developer" && <DeveloperTab />}
-          </TabBoundary>
+          </TabBoundary>}
 
           {/* THE STAFF HANDBOOK.
               Filed against permissions rather than gated by them: an article is grouped under
@@ -525,7 +566,6 @@ export default function AdminClient({ initialTab }: { initialTab: string }) {
           // address" order, schedule+price in a .time row — rather than an ad-hoc summary that
           // drifts from what actually ships. Status/verification stay in a separate admin-only
           // strip below the card look-alike so they don't get mistaken for part of the public card.
-          const restaurant = data.restaurants.find((r) => r.id === preview.restaurant_id);
           return (
             // Backdrop click-to-dismiss is a mouse-only convenience; the close button below
             // remains the fully keyboard-accessible way to dismiss this dialog.
@@ -548,10 +588,10 @@ export default function AdminClient({ initialTab }: { initialTab: string }) {
                   <X />
                 </button>
                 <article className="deal peach preview-card-shell">
-                  <CardMedia website={restaurant?.website} source={preview.source_url} photoUrl={restaurant?.photo_url} emoji={preview.emoji} emojiClassName="food" className="card-media">
+                  <CardMedia website={preview.restaurant_website} source={preview.source_url} photoUrl={preview.restaurant_photo} emoji={preview.emoji} emojiClassName="food" className="card-media">
                     <div className="card-top">
                       <div className="card-top-left">
-                        <BrandLogo name={preview.restaurant || ""} website={restaurant?.website} source={preview.source_url} />
+                        <BrandLogo name={preview.restaurant || ""} website={preview.restaurant_website} source={preview.source_url} />
                         <span className="tag">Preview · {preview.status || "draft"}</span>
                       </div>
                     </div>

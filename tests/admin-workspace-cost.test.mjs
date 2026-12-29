@@ -91,12 +91,11 @@ function workspaceParts() {
 
 test("a workspace load takes every heavy list from the kept parts", () => {
   const parts = workspaceParts();
-  for (const name of ["deals", "drinkRuleAlerts", "draftReview", "reviewQueue", "restaurants", "staffReminders", "coverageTree"]) {
+  for (const name of ["deals", "dealNames", "dealTotals", "draftReview", "restaurants", "staffReminders", "coverageTree"]) {
     assert.ok(parts.has(name), `${name} is a kept part`);
-    assert.match(getHandler, new RegExp(`wanted\\("${name}"`), `${name} is read only when its kept copy is out of date`);
-    assert.match(getHandler, new RegExp(`part\\("${name}"`), `${name} is sent from its kept copy`);
+    assert.match(getHandler, new RegExp(`wants\\("${name}"\\) && wanted\\("${name}"`), `${name} is read only when it is asked for and its kept copy is out of date`);
+    assert.match(getHandler, new RegExp(`splice\\("${name}"`), `${name} is sent from its kept copy`);
   }
-  assert.match(getHandler, /`\{"deals":\$\{dealsJson\},"drinkRuleAlerts":\$\{drinkRuleAlertsJson\},"draftReview":\$\{draftReviewJson\},"reviewQueue":\$\{reviewQueueJson\},"restaurants":\$\{restaurantsJson\},"staffReminders":\$\{staffRemindersJson\},"coverageTree":\$\{coverageTreeJson\},\$\{rest\.slice\(1\)\}`/);
 });
 
 test("the counters are read before the parts, so a copy is never older than its key", () => {
@@ -190,11 +189,13 @@ test("every table a part is built from is counted on every write", () => {
 test("a workspace action moves a counter, and the reload that follows rebuilds only what it touched", () => {
   assert.doesNotMatch(postHandler, /forgetAdminCatalog\(\)/, "nothing is dropped blind before a write any more");
   const parts = workspaceParts();
-  // A reminder marked done is a staff_reminders write: the reminders and the draft review (which
-  // carries each draft's research note) are rebuilt; the inventory is not.
+  // A reminder marked done is a staff_reminders write: the reminders, the sidebar's count of them and
+  // the draft review (which carries each draft's research note) are rebuilt; the inventory is not.
   const feeds = (table) => [...parts].filter(([, tables]) => tables.includes(table)).map(([name]) => name).sort();
-  assert.deepEqual(feeds("staff_reminders"), ["draftReview", "staffReminders"]);
-  assert.deepEqual(feeds("favorites"), ["reviewQueue"]);
-  assert.ok(!parts.get("reviewQueue").includes("product_events"), "clicks never wait on a counter; the queue is refreshed by time");
-  assert.match(partsCache, /reviewQueue: \{ tables: \[[^\]]*\], maxAgeMs: REVIEW_QUEUE_MAX_AGE_MS \}/);
+  assert.deepEqual(feeds("staff_reminders"), ["catalogBadges", "draftReview", "staffReminders"]);
+  // Saves and clicks move all day, so nothing waits on a counter of theirs: what is built from them
+  // is a figure, kept for a time (WORKSPACE_FIGURES).
+  for (const table of ["favorites", "product_events"]) assert.deepEqual(feeds(table), []);
+  const figures = partsCache.slice(partsCache.indexOf("const WORKSPACE_FIGURES = {"), partsCache.indexOf("} as const", partsCache.indexOf("const WORKSPACE_FIGURES = {")));
+  assert.deepEqual([...figures.matchAll(/^ {2}(\w+): \{ name: "[a-z-]+", maxAgeMs: [^}]+ \}/gm)].map((match) => match[1]), ["reviewQueue", "drinkRules", "trends", "leaders", "emptySearches"]);
 });

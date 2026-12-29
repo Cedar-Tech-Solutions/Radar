@@ -1,20 +1,13 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { LIST_PAGE_SIZE, pageRows, type ListPage } from "../ListScope";
-import type { AdminActionPayload, AdminCreatorApplication, AdminData, AdminDeal, ConfirmDialogState } from "./types";
+import type { AdminActionPayload, AdminChangedDeal, AdminCreatorApplication, AdminData, AdminDeal, ConfirmDialogState } from "./types";
 
-/** What `action` hands back: the freshly loaded workspace and the id the API answered with, or false. */
-export type ActionResult = { data: AdminData | null; id: string | undefined } | false;
-
-/** The sidebar's badge counts, which a few tabs repeat in their own headings. */
-export interface NavCounts {
-  pendingSuggestions: number;
-  missingPhoto: number;
-  restaurantEdits: number;
-  subscribed: number;
-  openReports: number;
-  openFeedback: number;
-}
+/**
+ * What `action` hands back, or false when it was refused: the workspace as it is now, the id the API
+ * answered with, and for an action on one deal that deal as it is now.
+ */
+export type ActionResult = { data: AdminData | null; id: string | undefined; deal: AdminDeal | null } | false;
 
 /**
  * What the tabs of the staff workspace share, provided by the shell in AdminClient.tsx.
@@ -23,10 +16,19 @@ export interface NavCounts {
  * dialogs only it opens stay in the tab's file.
  */
 export interface AdminWorkspace {
-  /** Always loaded: the shell renders its loading and error states until it is. */
+  /** What this section shows (workspace-data.ts), always loaded: the shell draws a section once it is. */
   data: AdminData;
+  /** Reads what this section shows again. */
   load: () => Promise<AdminData | null>;
-  /** POSTs to /api/admin and reloads. busyKey overrides the default `${action}-${id}` key. */
+  /** How many times `load` has answered, for a list a section reads for itself and has to read again with it. */
+  loads: number;
+  /** Reads one deal again after a change to it, and lays it over the lists that hold it. */
+  refreshDeal: (id: string) => Promise<AdminData | null>;
+  /** The last deal an action changed, for a list a section reads for itself (withChangedDeal). */
+  changed: AdminChangedDeal | null;
+  /** One deal by its id, or null when there is none: for a deal the lists on screen do not hold. Throws when it could not be asked. */
+  findDeal: (id: string) => Promise<AdminDeal | null>;
+  /** POSTs to /api/admin and brings the section up to date. busyKey overrides the default `${action}-${id}` key. */
   action: (payload: AdminActionPayload, busyKey?: string) => Promise<ActionResult>;
   busy: string;
   setBusy: Dispatch<SetStateAction<string>>;
@@ -44,10 +46,9 @@ export interface AdminWorkspace {
   /** The private card preview, opened from an inventory row or from inside the editor. */
   setPreview: Dispatch<SetStateAction<Partial<AdminDeal> | null>>;
   setConfirmDialog: Dispatch<SetStateAction<ConfirmDialogState | null>>;
-  /** The deal inventory's search box. Held here so another tab can point it at a deal past the 500 loaded rows. */
+  /** The deal inventory's search box. Held here so another tab can fill it in. */
   inventoryQuery: string;
   setInventoryQuery: Dispatch<SetStateAction<string>>;
-  navCounts: NavCounts;
   pendingCreatorApplications: AdminCreatorApplication[];
   canCreateDeals: boolean;
   canPublishDeals: boolean;

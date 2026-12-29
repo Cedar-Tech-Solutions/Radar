@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { freshDatabase, harness } from "./route-harness.mjs";
 import { code } from "./source.mjs";
 
-const { cityDeals, cityFallback, cityGuideOrIndex, knownCityBySlug, guideCities, citySlug, cityPath, cityHomeQuery, publishedTopics, restaurantCount, topicBySlug, lastChecked, guidePlacement, unguidedDeals, MIN_RESTAURANTS, MIN_CITY_RESTAURANTS } = await import("../app/city-pages.ts");
+const { cityDeals, cityFallback, cityGuideOrIndex, knownCitySlugs, guideCities, citySlug, cityPath, cityHomeQuery, publishedTopics, restaurantCount, topicBySlug, lastChecked, guidePlacement, unguidedDeals, MIN_RESTAURANTS, MIN_CITY_RESTAURANTS } = await import("../app/city-pages.ts");
 const OTTAWA = { name: "Ottawa", region: "ON", country: "CA" };
 
 const db = freshDatabase();
@@ -181,45 +181,46 @@ test("the guides index files the other deals by country and region, nationwide a
 // drops under the minimum. The nearest page that still answers takes its place, by a permanent
 // redirect; an address that was never a guide stays a 404.
 test("a guide address that is not a page falls back to the nearest page that still answers", async () => {
-  const DB = harness.env.DB;
+  const { env } = harness;
   // A known topic too thin in a city that is still a guide: the city's guide.
-  assert.equal(await cityFallback(DB, "ottawa-on", "tacos"), "/cities/ottawa-on");
-  assert.equal(await cityFallback(DB, "ottawa-on", "oysters"), "/cities/ottawa-on");
+  assert.equal(await cityFallback(env, "ottawa-on", "tacos"), "/cities/ottawa-on");
+  assert.equal(await cityFallback(env, "ottawa-on", "oysters"), "/cities/ottawa-on");
   // The guide itself is a page, never a redirect to itself; an unknown topic stays a 404.
-  assert.equal(await cityFallback(DB, "ottawa-on"), null);
-  assert.equal(await cityFallback(DB, "ottawa-on", "not-a-topic"), null);
+  assert.equal(await cityFallback(env, "ottawa-on"), null);
+  assert.equal(await cityFallback(env, "ottawa-on", "not-a-topic"), null);
   // A city Radar has a branch in that is not a guide (one Toronto restaurant), and a known topic under it: the index.
-  assert.deepEqual(await knownCityBySlug(DB, "toronto-on"), { name: "Toronto", region: "ON", country: "CA", slug: "toronto-on" });
-  assert.equal(await cityFallback(DB, "toronto-on"), "/cities");
-  assert.equal(await cityFallback(DB, "toronto-on", "wings"), "/cities");
-  assert.equal(await cityFallback(DB, "toronto-on", "not-a-topic"), null);
+  const known = await knownCitySlugs(env.DB);
+  assert.ok(known.includes("toronto-on"));
+  assert.equal(await cityFallback(env, "toronto-on"), "/cities");
+  assert.equal(await cityFallback(env, "toronto-on", "wings"), "/cities");
+  assert.equal(await cityFallback(env, "toronto-on", "not-a-topic"), null);
   // A city Radar never had: a 404, with or without a topic.
-  assert.equal(await knownCityBySlug(DB, "atlantis-zz"), undefined);
-  assert.equal(await cityFallback(DB, "atlantis-zz"), null);
-  assert.equal(await cityFallback(DB, "atlantis-zz", "wings"), null);
+  assert.ok(!known.includes("atlantis-zz"));
+  assert.equal(await cityFallback(env, "atlantis-zz"), null);
+  assert.equal(await cityFallback(env, "atlantis-zz", "wings"), null);
 });
 
 test("a removed deal goes to its city's guide, or the index when its city has none", async () => {
-  const DB = harness.env.DB;
-  assert.equal(await cityGuideOrIndex(DB, { name: "Ottawa", region: "ON", country: "CA" }), "/cities/ottawa-on");
-  assert.equal(await cityGuideOrIndex(DB, { name: "Ottawa", region: "ON", country: "US" }), "/cities", "another country's Ottawa is not this guide");
-  assert.equal(await cityGuideOrIndex(DB, { name: "Toronto", region: "ON", country: "CA" }), "/cities");
-  assert.equal(await cityGuideOrIndex(DB, { name: "" }), "/cities");
-  assert.equal(await cityGuideOrIndex(DB, null), "/cities");
+  const { env } = harness;
+  assert.equal(await cityGuideOrIndex(env, { name: "Ottawa", region: "ON", country: "CA" }), "/cities/ottawa-on");
+  assert.equal(await cityGuideOrIndex(env, { name: "Ottawa", region: "ON", country: "US" }), "/cities", "another country's Ottawa is not this guide");
+  assert.equal(await cityGuideOrIndex(env, { name: "Toronto", region: "ON", country: "CA" }), "/cities");
+  assert.equal(await cityGuideOrIndex(env, { name: "" }), "/cities");
+  assert.equal(await cityGuideOrIndex(env, null), "/cities");
 });
 
 test("the guide pages, and the Worker before them, ask for the fallback before answering 404", () => {
   const read = (path) => code(readFileSync(new URL(path, import.meta.url), "utf8"));
   const hub = read("../app/[locale]/cities/[city]/page.tsx");
-  assert.match(hub, /if \(!found\?\.deals\.length\) \{\s*const fallback = await cityFallback\(env\.DB, slug\);\s*if \(fallback\) permanentRedirect\(`\/en\$\{fallback\}`\);\s*notFound\(\);/);
+  assert.match(hub, /if \(!found\?\.deals\.length\) \{\s*const fallback = await cityFallback\(env, slug\);\s*if \(fallback\) permanentRedirect\(`\/en\$\{fallback\}`\);\s*notFound\(\);/);
   const topic = read("../app/[locale]/cities/[city]/[topic]/page.tsx");
-  assert.match(topic, /if \(!found\) \{\s*const fallback = await cityFallback\(env\.DB, citySlug, slug\);\s*if \(fallback\) permanentRedirect\(`\/en\$\{fallback\}`\);\s*notFound\(\);/);
+  assert.match(topic, /if \(!found\) \{\s*const fallback = await cityFallback\(env, citySlug, slug\);\s*if \(fallback\) permanentRedirect\(`\/en\$\{fallback\}`\);\s*notFound\(\);/);
   // In production a guide with no baked file never reaches the page: the Worker answers it (missingPage).
   const worker = read("../worker/index.ts");
   const missing = worker.slice(worker.indexOf("async function missingPage"));
   // Only once the deploy's not-found page exists: without it no guide was baked, and the render decides.
-  assert.match(missing, /const notFound = await bakedNotFound\(request, env, url, locale\);\s*if \(!notFound\) return null;[\s\S]{0,800}fallback = await cityFallback\(env\.DB, city, topic\);/);
-  assert.match(missing, /fallback = await cityFallback\(env\.DB, city, topic\);[\s\S]{0,200}if \(fallback\) \{[\s\S]{0,80}return new Response\(null, \{ status: 308, headers: \{ Location: `\/en\$\{fallback\}`/);
+  assert.match(missing, /const notFound = await bakedNotFound\(request, env, url, locale\);\s*if \(!notFound\) return null;[\s\S]{0,800}fallback = await cityFallback\(env, city, topic\);/);
+  assert.match(missing, /fallback = await cityFallback\(env, city, topic\);[\s\S]{0,200}if \(fallback\) \{[\s\S]{0,80}return new Response\(null, \{ status: 308, headers: \{ Location: `\/en\$\{fallback\}`/);
 });
 
 // A deal the research passes add has no deal_schedules row; its days are in its schedule text.
@@ -267,39 +268,40 @@ test("a chain offer homed in another city shows its branches here, never the oth
   assert.equal(entry.locations, 2, "reads as 2 Ottawa locations");
 });
 
-// The pages read the guides through cachedGuideCities and cachedCityDeals, which hold each read for
-// ten minutes per isolate. Read afresh on every render they cost a scan of the catalogue each, and
-// on 2026-12-13 a morning of renders after a deploy used up D1's free 5,000,000 rows for the day.
-test("the guide reads are held per isolate, and a failed read is not", async () => {
-  const { cachedCityDeals, cachedGuideCities } = await import("../app/city-pages.ts");
-  let reads = 0;
-  let failing = false;
-  const statement = { bind: () => statement, all: async () => { if (failing) throw new Error("D1 refused"); return { results: [] }; } };
-  const counting = { prepare: () => { reads += 1; return statement; } };
-  const t0 = 1_000_000;
-  await cachedCityDeals(counting, OTTAWA, t0);
-  const perRead = reads;
-  assert.ok(perRead > 0);
-  await cachedCityDeals(counting, OTTAWA, t0 + 60_000);
-  assert.equal(reads, perRead, "a second render inside ten minutes reads nothing");
-  await cachedCityDeals(counting, { name: "Calgary", region: "AB", country: "CA" }, t0 + 60_000);
-  assert.equal(reads, perRead * 2, "each city is held on its own");
-  await cachedCityDeals(counting, OTTAWA, t0 + 11 * 60_000);
-  assert.equal(reads, perRead * 3, "past ten minutes it reads again");
+// The pages read the guides from the lists the deploy baked (app/deploy-lists.ts). Read afresh on
+// every live render they cost a scan of the catalogue each, and on 2026-12-13 and again on 2026-12-29
+// that used up D1's free 5,000,000 rows for the day.
+test("the guides, a guide's deals and a deal's guide come from the deploy's lists, and D1 is not read", async () => {
+  const { cachedCityDeals, cachedGuideCities, cachedUnguidedDeals, cityGuide } = await import("../app/city-pages.ts");
+  const lists = new Map();
+  const reading = { DB: { ...harness.env.DB }, BAKE_LIST: (name, list) => lists.set(`/__baked/lists/${name}.json`, JSON.stringify(list)) };
+  const read = {
+    guides: await cachedGuideCities(reading),
+    ottawa: await cachedCityDeals(reading, OTTAWA),
+    others: await cachedUnguidedDeals(reading),
+    fallback: await cityFallback(reading, "toronto-on"),
+  };
+  assert.deepEqual([...lists.keys()].sort(), ["/__baked/lists/cities.json", "/__baked/lists/guides.json", "/__baked/lists/guides/ca/ottawa-on.json", "/__baked/lists/unguided-deals.json"], "each list the prerender is handed, under the name it is read back by");
 
-  failing = true;
-  await assert.rejects(cachedGuideCities(counting, t0));
-  failing = false;
-  const before = reads;
-  await cachedGuideCities(counting, t0 + 1_000);
-  assert.equal(reads, before + 1, "a failed read is tried again on the next render, not served for ten minutes");
-  await cachedGuideCities(counting, t0 + 2_000);
-  assert.equal(reads, before + 1);
+  const baked = {
+    DB: { prepare: () => { throw new Error("D1 was read"); } },
+    ASSETS: { fetch: async (request) => { const body = lists.get(new URL(request.url).pathname); return new Response(body ?? "", { status: body ? 200 : 404 }); } },
+  };
+  assert.deepEqual(await cachedGuideCities(baked), read.guides);
+  assert.deepEqual(await cachedCityDeals(baked, OTTAWA), read.ottawa);
+  assert.deepEqual(await cachedUnguidedDeals(baked), read.others);
+  assert.equal(await cityFallback(baked, "toronto-on"), read.fallback);
+  assert.equal(await cityFallback(baked, "atlantis-zz"), null, "a made-up address costs no read either");
+  const guide = await cityGuide(baked, OTTAWA);
+  assert.equal(guide.city.slug, "ottawa-on");
+  assert.deepEqual(guide.deals, read.ottawa);
+  assert.equal(await cityGuide(baked, { name: "Toronto", region: "ON", country: "CA" }), null, "a city with no guide is not looked up");
+  assert.equal(await cityGuide(baked, { ...OTTAWA, country: "US" }), null, "nor is another country's Ottawa");
 });
 
-test("the pages read the guides through the held readers", () => {
-  for (const file of ["app/[locale]/cities/page.tsx", "app/[locale]/cities/[city]/page.tsx", "app/[locale]/cities/[city]/[topic]/page.tsx", "app/[locale]/deals/[slug]/page.tsx", "app/sitemap.ts"]) {
+test("the pages read the guides through the deploy's lists", () => {
+  for (const file of ["app/[locale]/cities/page.tsx", "app/[locale]/cities/[city]/page.tsx", "app/[locale]/cities/[city]/[topic]/page.tsx", "app/[locale]/deals/[slug]/page.tsx", "app/[locale]/links/page.tsx", "app/[locale]/page.tsx", "app/sitemap.ts", "worker/index.ts"]) {
     const source = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
-    assert.doesNotMatch(source, /\b(guideCities|cityDeals)\(env\.DB/, `${file} reads a guide afresh on every render`);
+    assert.doesNotMatch(source, /\b(guideCities|cityDeals|unguidedDeals|knownCitySlugs|recentChecks|catalogStats)\(/, `${file} works a list out afresh on every render`);
   }
 });

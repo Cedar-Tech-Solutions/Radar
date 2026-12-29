@@ -19,12 +19,11 @@ import { DialogFocus } from "../../DialogFocus";
 import { GatedButton } from "../GatedButton";
 import { listCountLabel, Pager, pageRows, selectRows } from "../../ListScope";
 import { filterInventory, parseEditorItems, parseEditorLocations, parseEditorWindows } from "../format";
-import {
-  ENDED_STATUSES, dealGeoPlace, dealPlaceLabel, inventoryLink, isEndedStatus, placeless, searchTermForDealId,
-} from "../deal-inventory";
+import { ENDED_STATUSES, dealGeoPlace, dealPlaceLabel, inventoryLink, isEndedStatus, placeless } from "../deal-inventory";
 import type { AdminData, AdminDeal } from "../types";
 import { EMPTY_GEO, GeoFilter, StatePanel, geoFromSearch, geoIsSet, matchesGeo, type GeoFilterValue } from "../ui";
 import { useListScope, useTabState, useWorkspace } from "../workspace";
+import { withChangedDeal } from "../workspace-data";
 import { Card, CardHead } from "../../../templates/Card";
 
 type DealsTabProps = { tab: string };
@@ -47,7 +46,7 @@ export default function DealsTab({ tab }: DealsTabProps) {
 
 function DealInventory({ tab, search }: DealsTabProps & { search: string }) {
   const {
-    data, now, busy, action, load, setNotice, openEditor, setPreview, tabState,
+    data, now, busy, action, load, loads, changed, findDeal, setNotice, openEditor, setPreview, tabState,
     inventoryQuery: query, setInventoryQuery: setQuery,
     canCreateDeals, canPublishDeals, canVerifyDeals, canManageSponsorships,
   } = useWorkspace();
@@ -92,25 +91,30 @@ function DealInventory({ tab, search }: DealsTabProps & { search: string }) {
     setMoreMenuUp(rect.bottom > window.innerHeight);
   }, [openMoreId]);
   const allDeals = (data?.deals || NO_DEALS) as InventoryDeal[];
-  // A linked deal past the 500 loaded rows is found through the server search: its id starts with
-  // the restaurant's name, so that word goes in the search box and the row is picked out by id.
-  // Only when the box is empty — the sidebar search already fills it with the restaurant's name.
-  const [linkTerm] = useState(() =>
-    !link.deal || query.trim() || allDeals.some((deal) => deal.id === link.deal) ? "" : searchTermForDealId(link.deal));
+  // A linked deal past the 500 loaded rows is asked for by its id, and joins them (findDeal).
+  const linkLoaded = !link.deal || allDeals.some((deal) => deal.id === link.deal);
+  const [linkAnswer, setLinkAnswer] = useState<"none" | "failed" | null>(null);
   useEffect(() => {
-    // The shell's search box, filled once on arrival; the debounced search below does the rest.
-    if (linkTerm) setQuery(linkTerm);
-  }, [linkTerm, setQuery]);
+    if (linkLoaded) return;
+    let left = false;
+    findDeal(link.deal).then(
+      (deal) => { if (!left) setLinkAnswer(deal ? null : "none"); },
+      () => { if (!left) setLinkAnswer("failed"); },
+    );
+    return () => { left = true; };
+  }, [linkLoaded, link.deal, findDeal]);
   const needle = query.trim().toLowerCase();
   const staleBefore = now - 30 * 86400000;
   // The default deals query the initial load runs caps at 500 rows, so a keyword search only
   // ever reached whatever happened to be on that page. Once there's a query, ask the server
   // (debounced) to search the full table instead; searchResults replaces the loaded page until
   // the query is cleared, at which point we fall back to it again.
-  // Kept with the words it answered, so "the linked deal is not here" is only said about a search
-  // that has actually come back for the current words.
-  const [searchAnswer, setSearchAnswer] = useTabState<{ q: string; deals: InventoryDeal[] } | null>("deals.searchResults", null);
-  const searchResults = searchAnswer?.deals ?? null;
+  const [searchResults, setSearchResults] = useTabState<InventoryDeal[] | null>("deals.searchResults", null);
+  // An action brings the loaded page up to date itself. These rows are this section's own, and a
+  // search reads the whole table, so the one deal is laid over them rather than searched for again.
+  useEffect(() => {
+    if (changed) setSearchResults((rows) => rows && withChangedDeal(rows, changed, (deal) => deal as InventoryDeal));
+  }, [changed, setSearchResults]);
   const [searching, setSearching] = useState(false);
   const [searchFailed, setSearchFailed] = useState(false);
   useEffect(() => {
@@ -132,7 +136,7 @@ function DealInventory({ tab, search }: DealsTabProps & { search: string }) {
         const response = await fetch(`/api/admin?${params}`);
         if (!response.ok) throw new Error();
         const json = (await response.json()) as AdminData;
-        setSearchAnswer({ q, deals: json.deals as InventoryDeal[] });
+        setSearchResults(json.deals as InventoryDeal[]);
         setSearchFailed(false);
       } catch {
         // A transient network hiccup on the debounced search shouldn't blank the list —
@@ -143,7 +147,7 @@ function DealInventory({ tab, search }: DealsTabProps & { search: string }) {
       }
     }, 300);
     return () => clearTimeout(timer);
-  }, [query, ended, statusFilter, endedStatus, geo, adminCuisine, data, setSearchAnswer]);
+  }, [query, ended, statusFilter, endedStatus, geo, adminCuisine, loads, setSearchResults]);
   const dealList = query.trim() ? (searchResults ?? allDeals) : allDeals;
   // The compiler's checker can't reproduce this memo — it bails identically on every
   // formulation of it — but the deps below are exactly the values filterInventory reads, and
@@ -168,7 +172,7 @@ function DealInventory({ tab, search }: DealsTabProps & { search: string }) {
       && (!ended || (endedStatus === "All ended" ? isEndedStatus(deal.status) : deal.status === endedStatus))),
     [dealList, ended, statusFilter, endedStatus, adminCuisine, verificationFilter, needle, staleBefore, searchResults, geo],
   );
-  const linked = link.deal ? rows.find((deal) => deal.id === link.deal) || dealList.find((deal) => deal.id === link.deal) : undefined;
+  const linked = link.deal ? [rows, dealList, allDeals].flatMap((list) => list.find((deal) => deal.id === link.deal) ?? [])[0] : undefined;
   // The inventory is the one tab where browsing really is the task, and it already had a search
   // box and four filters. It still gets the same bound as the rest, so an operator arriving on it
   // is not handed 500 rows before they have asked anything — but any of those controls counts
@@ -343,10 +347,13 @@ function DealInventory({ tab, search }: DealsTabProps & { search: string }) {
             The list shows the loaded deals only. Change the search to try again.
           </StatePanel>
         )}
-        {link.deal && !linked && !searching && (!linkTerm || searchAnswer?.q === query.trim()) && (
+        {!linkLoaded && linkAnswer === "none" && (
           <StatePanel kind="empty" title="The linked deal is not here">
-            No deal with the id {link.deal} was found{ended ? " among ended and archived deals" : ""}. It may have been deleted, or the link may be mistyped.
+            No deal with the id {link.deal} was found. It may have been deleted, or the link may be mistyped.
           </StatePanel>
+        )}
+        {!linkLoaded && linkAnswer === "failed" && (
+          <StatePanel kind="error" title="The linked deal could not be loaded">Reload the page to try again.</StatePanel>
         )}
         {!ordered.length ? (
           <StatePanel

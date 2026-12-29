@@ -20,9 +20,9 @@ export const dynamic = "force-dynamic";
 const RELATED_GUIDES = 12;
 
 const load = cache(async (slug: string) => {
-  const cities = await cachedGuideCities(env.DB);
+  const cities = await cachedGuideCities(env);
   const city = cities.find((candidate) => candidate.slug === slug);
-  return city ? { city, cities, deals: await cachedCityDeals(env.DB, city) } : null;
+  return city ? { city, cities, deals: await cachedCityDeals(env, city) } : null;
 });
 
 // English only in every locale, the convention the legal pages follow: the deal text is English, so
@@ -49,7 +49,7 @@ export default async function CityGuidePage({ params }: { params: Promise<{ loca
   const found = await load(slug);
   if (!found?.deals.length) {
     // A city that was a guide and has dropped under the minimum: its index, not a dead end.
-    const fallback = await cityFallback(env.DB, slug);
+    const fallback = await cityFallback(env, slug);
     if (fallback) permanentRedirect(`/en${fallback}`);
     notFound();
   }

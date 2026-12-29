@@ -58,17 +58,6 @@ export function inventoryLink(search: string): { deal: string; status: string } 
   };
 }
 
-/**
- * A word to put in the inventory search when a linked deal is not among the 500 loaded rows. The
- * server's search (deal_q) matches the restaurant, title and terms, not the id, but an id is a slug
- * that starts with the restaurant's name ("slaymaker-nichols-charlottetown-..."), so its first
- * real word finds the row, and the tab then picks it out of the results by id.
- */
-export function searchTermForDealId(id: string): string {
-  const words = id.toLowerCase().split(/[^a-z0-9]+/).filter((word) => word.length >= 3 && !/^\d+$/.test(word) && word !== "the" && word !== "suggestion");
-  return words[0] || "";
-}
-
 /** Who sent a suggestion in: a creator through their workspace, a signed-in account, or the public form. */
 export type SubmitterKind = "creator" | "account" | "public";
 export function submitterKind(row: { relationship?: string | null; user_id?: string | null }): SubmitterKind {

@@ -209,7 +209,7 @@ export default function SuggestionsTab() {
               key={current.id}
               ref={detailRef}
               row={current}
-              deals={data.deals}
+              deals={data.dealNames}
               busy={busy}
               reasonError={fieldErrors.reason}
               canModerate={canModerateSuggestions}

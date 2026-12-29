@@ -61,9 +61,10 @@ async function settleBackgroundWork() {
   }
 }
 
-// The fixed `updated_at` the fake database reports for all three tables, which the route hashes
-// into the cache key. Changing it is how a test simulates a staff edit.
-const REVISION = "2026-09-19 00:00:00";
+// Where the newest change stands in the fake database's order of changes (drizzle/0202), which the
+// route hashes into the cache key. A later one is how a test simulates a staff edit.
+const REVISION = 100;
+const EDITED = REVISION + 1;
 
 const DEAL = {
   id: "deal-1",
@@ -126,14 +127,16 @@ const DEAL = {
 function fakeD1(revision = REVISION, data = { deals: [DEAL], branches: [] }) {
   const asked = [];
   const rowsFor = (sql) => {
-    if (sql.includes("FROM deals d LEFT JOIN restaurants")) return data.deals;
+    if (sql.startsWith("WITH picked(id) AS") || sql.includes("FROM deals d LEFT JOIN restaurants")) return data.deals;
     if (sql.includes("FROM restaurant_locations l WHERE")) return data.branches;
-    // Not merely "FROM deal_aliases": the revision query reads that table's rowid too.
+    // Not merely "FROM deal_aliases": the revision reads that table's rowid too.
     if (sql.startsWith("SELECT alias_id,canonical_deal_id FROM deal_aliases")) return data.aliases || [];
     if (sql.startsWith("SELECT * FROM market_coverage")) return data.markets || [];
     // The revision the route hashes into the cache key. Fixed, so every isolate in a test agrees
     // on the key; a test that wants to simulate an edit changes it through `revision`.
-    if (sql.includes("MAX(updated_at)")) return [{ d: revision, r: revision, l: revision }];
+    if (sql.startsWith("SELECT (SELECT MAX(seq) FROM catalog_changes)")) return [{ change: revision, markets: 0, aliases: 0, waiting: 0 }];
+    // What a copy at an earlier revision has not seen. Every deal, whichever one the test edited.
+    if (sql.startsWith("SELECT entity_type,entity_id FROM catalog_changes")) return data.deals.map((deal) => ({ entity_type: "deal", entity_id: deal.id }));
     return [];
   };
   const prepare = (sql) => {
@@ -149,13 +152,12 @@ function fakeD1(revision = REVISION, data = { deals: [DEAL], branches: [] }) {
   };
   return {
     asked,
-    // The reads that build a shard: its deals (every shard starts with that one query), and the
-    // markets the meta shard reads. A read of deals by id is left out - the Saved tab's request is
-    // answered straight from D1 on purpose, held by nobody, so it says nothing about the snapshot.
+    // The reads that build a shard or bring one up to date: its deals (both start with that one
+    // query), and the pass over every deal the meta shard is counted from. A read of deals by id is
+    // left out - the Saved tab's request is answered straight from D1 on purpose, held by nobody, so
+    // it says nothing about the snapshot.
     get snapshotQueries() {
-      return asked.filter((sql) =>
-        (sql.includes("FROM deals d LEFT JOIN restaurants") && !sql.includes("d.id IN (SELECT value FROM json_each")) || sql.startsWith("SELECT * FROM market_coverage"),
-      ).length;
+      return asked.filter((sql) => (sql.startsWith("WITH picked(id) AS") && !sql.includes("WHERE slug IN")) || sql.includes("FROM deals d LEFT JOIN restaurants")).length;
     },
     prepare,
     // The secondary reads of a build travel as one batch, which is one subrequest - see batched().
@@ -359,10 +361,10 @@ test("a deal served from the colo's copy is the deal a fresh build serves", asyn
     country: null, region: null, latitude: null, longitude: null, timezone: null, eligible_location_id: null,
   };
   const branches = [
-    { location_id: "location-2", restaurant_id: "restaurant-2", address: "2 Chain St", city: "Ottawa", region: "ON", country: "CA", postal_prefix: "K1A", latitude: 45.42, longitude: -75.7, official_url: null, approximate: 0 },
+    { location_id: "location-2", restaurant_id: "restaurant-2", address: "2 Chain St", city: "Ottawa", region: "ON", country: "CA", postal_prefix: "K1A", latitude: 45.42, longitude: -75.7, official_url: null, approximate: 0, in_reach: 1 },
     // A branch whose coordinate is only the city's centre (geo_precision 'city'): the flag has to
     // reach the answer, and survive the colo's copy, for a map to draw it as an area.
-    { location_id: "location-4", restaurant_id: "restaurant-2", address: "9 Other Ave", city: "Ottawa", region: "ON", country: "CA", postal_prefix: "K2P", latitude: 45.41, longitude: -75.69, official_url: null, approximate: 1 },
+    { location_id: "location-4", restaurant_id: "restaurant-2", address: "9 Other Ave", city: "Ottawa", region: "ON", country: "CA", postal_prefix: "K2P", latitude: 45.41, longitude: -75.69, official_url: null, approximate: 1, in_reach: 1 },
   ];
   // A duplicate folded into the first deal: a Saved list asking for its old id is answered through
   // the alias map, which has to survive the trip through the colo's copy like everything else.
@@ -439,7 +441,7 @@ test("an entry from another version is ignored", async () => {
     // else it would simply be a miss, and the test would pass without exercising the validation.
     cache.store.set(
       await onlyRevisionCopy(cache),
-      new Response(JSON.stringify({ v: 999, key: COUNTRY_SHARD, expiresAt: Date.now() + 60_000, revision: "", sites: [], bases: [DEAL], translations: [] })),
+      new Response(JSON.stringify({ v: 999, key: COUNTRY_SHARD, builtAt: Date.now(), expiresAt: Date.now() + 60_000, revision: "", sites: [], bases: [DEAL], translations: [] })),
     );
     const fresh = await isolate();
     assert.equal((await fresh.call()).status, 200);
@@ -469,7 +471,7 @@ test("an empty shard is adopted", async () => {
     // At the current version and in the current shape, named for the shard it is planted as.
     cache.store.set(
       await seedKey(cache),
-      new Response(JSON.stringify({ v: SNAPSHOT_VERSION, key: COUNTRY_SHARD, expiresAt: Date.now() + 60_000, revision: "", sites: [], bases: [], translations: [] })),
+      new Response(JSON.stringify({ v: SNAPSHOT_VERSION, key: COUNTRY_SHARD, builtAt: Date.now(), expiresAt: Date.now() + 60_000, revision: "", sites: [], bases: [], translations: [] })),
     );
     const fresh = await isolate();
     const response = await fresh.call();
@@ -486,7 +488,7 @@ test("a copy that names another shard is ignored", async () => {
   await withCache(cache, async () => {
     cache.store.set(
       await onlyRevisionCopy(cache),
-      new Response(JSON.stringify({ v: SNAPSHOT_VERSION, key: "country:US", expiresAt: Date.now() + 60_000, revision: "", sites: [], bases: [], translations: [] })),
+      new Response(JSON.stringify({ v: SNAPSHOT_VERSION, key: "country:US", builtAt: Date.now(), expiresAt: Date.now() + 60_000, revision: "", sites: [], bases: [], translations: [] })),
     );
     const fresh = await isolate();
     assert.equal((await fresh.call()).status, 200);
@@ -497,8 +499,8 @@ test("a copy that names another shard is ignored", async () => {
 // A shard the isolate has no good copy of under the current revision is no longer built while the
 // visitor waits: that build - every deal in the country read, measured and grouped - was the
 // request that ran past the free plan's ten milliseconds whenever a staff edit moved the revision
-// or a colo's cache had just been cleared. The colo's last good copy is served instead, and the
-// current one is built behind the request.
+// or a colo's cache had just been cleared. The colo's last good copy is served instead, and brought
+// up to date behind the request.
 test("a torn copy of the current revision is answered from the colo's last good copy, without waiting on D1", async () => {
   const cache = fakeCache();
   await withCache(cache, async () => {
@@ -520,17 +522,17 @@ test("a staff edit is answered with the copy in hand, and the next request gets 
     cache.store.delete(REVISION_RECORD);
 
     // The edit: a new title, and a revision that names a key no copy exists under yet.
-    const edited = { ...DEAL, title: "Half-price wings, now with fries", updated_at: "2026-09-20 12:00:00" };
-    const after = await isolate("2026-09-20 12:00:00", { deals: [edited], branches: [] });
+    const edited = { ...DEAL, title: "Half-price wings, now with fries" };
+    const after = await isolate(EDITED, { deals: [edited], branches: [] });
     const first = await after.call();
     assert.equal(first.status, 200);
     assert.equal((await first.json()).results[0]?.title, DEAL.title, "the request that finds the revision moved is answered with the copy in hand");
     await settleBackgroundWork();
-    assert.ok(after.db.snapshotQueries > 0, "the current revision is built behind that request");
+    assert.equal(after.db.snapshotQueries, 1, "the deal is read again behind that request, and the catalogue's counts are not");
 
     const second = await after.call();
     assert.equal((await second.json()).results[0]?.title, edited.title, "and the next request has the edit");
-    const other = await isolate("2026-09-20 12:00:00", { deals: [edited], branches: [] });
+    const other = await isolate(EDITED, { deals: [edited], branches: [] });
     assert.equal((await (await other.call()).json()).results[0]?.title, edited.title, "as does every other isolate in the colo");
     assert.equal(other.db.snapshotQueries, 0, "without building it again");
   });
@@ -555,13 +557,13 @@ test("a colo with no copy at all serves the deploy's baked shard and builds behi
     assert.ok(files.size >= 2, `the meta shard and the country shard are baked: ${[...files.keys()].join(", ")}`);
     cache.store.clear();
 
-    const cold = await isolate("2026-09-21 09:00:00");
+    const cold = await isolate(EDITED);
     cold.env.ASSETS = { fetch: async (request) => { const path = new URL(request.url).pathname; return files.has(path) ? new Response(files.get(path), { status: 200 }) : new Response("Not found", { status: 404 }); } };
     const response = await cold.call();
     assert.equal(response.status, 200);
     assert.equal((await response.json()).results[0]?.title, baked.title, "the baked shard is the answer");
     await settleBackgroundWork();
-    assert.ok(cold.db.snapshotQueries > 0, "the current revision is built behind it");
+    assert.ok(cold.db.snapshotQueries > 0, "it is brought up to date behind that request");
     assert.equal((await (await cold.call()).json()).results[0]?.title, DEAL.title, "and the next request is current");
   });
 });
@@ -615,6 +617,7 @@ test("every internal cache path is refused, whatever the suffix", async () => {
     "/__deals-answer/v1/?limit=5",
     "/__page-cache/dev/en",
     "/__photo-cache/dev/api/restaurant-photo",
+    "/__staff-figures/review-queue",
   ]) {
     const response = await worker.call(path);
     assert.equal(response.status, 404, `${path} must not be served`);
@@ -663,16 +666,16 @@ test("a data change is served without waiting for any TTL", async () => {
     await settleBackgroundWork();
     const firstKey = revisionKeys(cache)[COUNTRY_SHARD];
 
-    // A staff edit: every write path touches updated_at, so the revision moves. The colo notices
+    // A staff edit: a trigger records it, so the revision moves. The colo notices
     // once its shared record of the revision is old enough to ask D1 again - aged out here rather
     // than waited for. Until then its isolates keep serving the copy they have: that window, five
     // minutes, is the price of asking D1 once per colo instead of once per isolate.
     assert.ok(cache.store.has(REVISION_RECORD), "the colo keeps its record of the revision");
     cache.store.delete(REVISION_RECORD);
-    const after = await isolate("2026-09-20 12:00:00");
+    const after = await isolate(EDITED);
     assert.equal((await after.call()).status, 200);
-    assert.ok(after.db.snapshotQueries > 0, "a changed revision must rebuild rather than adopt");
     await settleBackgroundWork();
+    assert.ok(after.db.snapshotQueries > 0, "a changed revision must read the change rather than adopt the copy");
 
     // The superseded entry is deliberately left where it is. Nothing can address it any more — no
     // revision produces that key again — and it falls out on its own when its max-age expires.

@@ -40,21 +40,44 @@ export const SAVE_WEIGHT = 3;
 export const REVIEW_QUEUE_LIMIT = 40;
 
 /**
+ * Whether Radar covers the deal's city, as a SQL expression over `deals d` (1 or 0). By the market's
+ * name, which is the table's key: one OR over the whole of market_coverage reads every market for
+ * every deal.
+ */
+export const COVERED_SQL = `(EXISTS(SELECT 1 FROM market_coverage m WHERE m.market=d.city)
+      OR (d.city IN ('Ottawa','Gatineau') AND EXISTS(SELECT 1 FROM market_coverage m WHERE m.market='Ottawa–Gatineau')))`;
+
+/**
  * Every deal that belongs in the queue, with what ranking needs, read across the whole catalog.
  * Archived, expired, paused, scheduled and deleted deals are not in it: nothing is wrong on the
  * site because of them, and retiring is their resolution, not a check.
+ *
+ * The clicks are looked up deal by deal, by the index named. Left to choose, D1 took the one on
+ * (type, created_at) and read every click of the last 30 days again for each deal in the queue:
+ * 1,357,000 rows for a queue of 749 on a production-sized copy, where this reads about 5,000
+ * (docs/D1-BUDGET.md, tests/d1-rows.test.mjs).
  */
 export const REVIEW_QUEUE_SQL = `SELECT d.id,d.restaurant,d.title,d.emoji,d.city,d.status,d.verification_status,d.verified_at,d.created_at,d.source_url,
     r.website,
     (SELECT COUNT(*) FROM favorites f WHERE f.deal_id=d.id) saves,
-    (SELECT COUNT(*) FROM product_events e WHERE e.entity_id=d.id AND e.type='deal_click' AND e.created_at>=datetime('now','-30 days')) clicks,
+    (SELECT COUNT(*) FROM product_events e INDEXED BY idx_product_events_entity_type WHERE e.entity_id=d.id AND e.type='deal_click' AND e.created_at>=datetime('now','-30 days')) clicks,
     (SELECT MAX(v.verified_at) FROM verification_events v WHERE v.deal_id=d.id AND v.status='verified') last_checked_at,
-    EXISTS(SELECT 1 FROM market_coverage m WHERE m.market=d.city OR (m.market='Ottawa–Gatineau' AND d.city IN ('Ottawa','Gatineau'))) covered
+    ${COVERED_SQL} covered
   FROM deals d LEFT JOIN restaurants r ON r.id=d.restaurant_id
   WHERE d.deleted_at IS NULL AND (
     d.status='draft'
     OR (d.status='live' AND (d.verification_status<>'verified' OR julianday('now')-julianday(d.verified_at)>${STALE_AFTER_DAYS}))
   )`;
+
+/**
+ * The same query for the deals listed only (bind their ids as one JSON array). A deal that has been
+ * dealt with since is not in the answer, which is how a queue read earlier is brought up to date
+ * (recheckReviewQueue).
+ */
+export const REVIEW_QUEUE_LISTED_SQL = REVIEW_QUEUE_SQL.replace(
+  "FROM deals d LEFT JOIN",
+  "FROM json_each(?) listed CROSS JOIN deals d ON d.id=listed.value LEFT JOIN",
+);
 
 export interface ReviewQueueRow {
   id: string;
@@ -190,4 +213,31 @@ export function buildReviewQueue(rows: readonly ReviewQueueRow[], limit = REVIEW
   const taken: Record<ReviewReason, number> = { live_unchecked: 0, live_stale: 0, draft: 0 };
   const kept = items.filter((item) => taken[item.reason]++ < limit);
   return { items: kept, counts };
+}
+
+const perReason = (items: readonly ReviewQueueItem[]) => {
+  const counts: Record<ReviewReason, number> = { live_unchecked: 0, live_stale: 0, draft: 0 };
+  for (const item of items) counts[item.reason] += 1;
+  return counts;
+};
+
+/**
+ * A queue read earlier, with the deals it lists as they are now: `rows` is what
+ * REVIEW_QUEUE_LISTED_SQL answers for them. One that was checked, paused or archived since leaves
+ * the list and its group's count; one that was edited shows the edit. The rest of the catalogue is
+ * not read, so the counts are those of the last full read less what has been dealt with here, and a
+ * deal that has become due since waits for the next one.
+ */
+export function recheckReviewQueue(held: ReviewQueue, rows: readonly ReviewQueueRow[]): ReviewQueue {
+  const { items } = buildReviewQueue(rows, Number.POSITIVE_INFINITY);
+  const before = perReason(held.items), after = perReason(items);
+  const counts = { ...held.counts };
+  for (const reason of Object.keys(counts) as ReviewReason[]) counts[reason] = Math.max(after[reason], counts[reason] - before[reason] + after[reason]);
+  return { items, counts };
+}
+
+/** Whether enough of a listed group has been worked through that the ones behind it are wanted. */
+export function reviewQueueRunsLow({ items, counts }: ReviewQueue): boolean {
+  const listed = perReason(items);
+  return (Object.keys(counts) as ReviewReason[]).some((reason) => listed[reason] < Math.min(counts[reason], REVIEW_QUEUE_LIMIT / 2));
 }

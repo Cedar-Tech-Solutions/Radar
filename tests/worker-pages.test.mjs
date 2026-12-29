@@ -1192,7 +1192,8 @@ test.skip("a guide address in another locale is one redirect to the English guid
     assert.equal(baked.status, 200);
     assert.equal(baked.headers.get("x-radar-served"), "baked");
     await baked.text();
-    // Whether a guide address with no baked file was ever a guide is a D1 read (cityFallback).
+    // Whether a guide address with no baked file was ever a guide is in the deploy's lists
+    // (cityFallback); with none baked, as here, they are read from D1.
     const DB = catalogueD1();
     const read = { DB, ASSETS: env.ASSETS };
     const missing = await call(worker, read, `${ORIGIN}/en/cities/atlantis`, { headers: { accept: PAGE } });
@@ -1215,12 +1216,23 @@ test.skip("a guide address in another locale is one redirect to the English guid
       assert.equal(gone.headers.get("x-radar-served"), "baked", path);
       await gone.text();
     }
-    // A failed read is the 404 it always was, never an error page or a guess.
+    // A failed read is the 404 it always was, never an error page or a guess. (A database object of
+    // its own, because the lists read from the first one are held.)
     DB.control.broken = true;
-    const failed = await call(worker, read, `${ORIGIN}/en/cities/charleston-sc/oysters`, { headers: { accept: PAGE } });
+    const failed = await call(worker, { DB: { ...DB }, ASSETS: env.ASSETS }, `${ORIGIN}/en/cities/charleston-sc/oysters`, { headers: { accept: PAGE } });
     assert.equal(failed.status, 404);
     assert.equal(failed.headers.get("x-radar-served"), "baked");
     await failed.text();
+    // With the deploy's lists in place D1 is not asked at all, so a scanner making up guide
+    // addresses reads nothing: here it would hang.
+    const lists = { "/__baked/lists/guides.json": JSON.stringify([{ name: "Ottawa", region: "ON", country: "CA", slug: "ottawa-on", restaurants: 60, deals: 200 }]), "/__baked/lists/cities.json": JSON.stringify(["kemptville-on", "ottawa-on"]) };
+    const deployed = { DB: hangingD1(), ASSETS: assets({ ...BAKED_404, ...lists }) };
+    for (const [path, status, location] of [["/en/cities/ottawa-on/oysters", 308, "/en/cities/ottawa-on"], ["/en/cities/kemptville-on", 308, "/en/cities"], ["/en/cities/atlantis-zz/wings", 404, null]]) {
+      const answer = await call(worker, deployed, `${ORIGIN}${path}`, { headers: { accept: PAGE } });
+      assert.equal(answer.status, status, path);
+      assert.equal(answer.headers.get("location"), location, path);
+      await answer.text();
+    }
   } finally {
     delete globalThis.caches;
   }

@@ -1,4 +1,5 @@
 import { currentDealPredicate } from "./deal-lifecycle";
+import { deployList, type ListEnv } from "./deploy-lists";
 import { scheduleRowDays, scheduleWeekdays } from "./search";
 import { slugify } from "./slug";
 
@@ -191,84 +192,74 @@ interface Row {
   description: string | null;
 }
 
-const IN_CITY = `l.city = ? AND COALESCE(l.region, '') = ? AND l.country = ? AND l.status = 'operating'`;
+interface PlacedRow extends Row {
+  /** JSON: [[branch id, address], ...], the deal's operating branches in this city. */
+  branches: string;
+  /** JSON: the `days` of each of the deal's deal_schedules rows; "[]" when it has none. */
+  schedule_days: string;
+}
 
 /** Where a city's deals are looked up: the three columns a branch is placed by. */
 export type CityKey = Pick<GuideCity, "name" | "region" | "country">;
 
+// The city's branches first, then the deals at each. CROSS JOIN is how SQLite is told to keep the
+// order it is written in (https://www.sqlite.org/optoverview.html#crossjoin), and it has to be told:
+// D1 holds no current statistics on these tables, so for the same tables in a plain JOIN it chose to
+// walk every live deal and check each one against every branch in the city. That is the catalogue
+// multiplied by the city: 926,000 rows for one read of Ottawa's guide, on a production-sized copy,
+// where the account may read 5,000,000 in a day and ran out on 2026-12-13 and 2026-12-29
+// (docs/D1-BUDGET.md). Starting from the branches, the same answer reads some fifteen rows for each
+// deal in the city, however long the rest of the catalogue gets. tests/d1-rows.test.mjs measures it.
+const CITY_DEALS_SQL = `WITH here AS MATERIALIZED (
+    SELECT id, address FROM restaurant_locations
+     WHERE city = ? AND COALESCE(region, '') = ? AND country = ? AND status = 'operating'
+  ),
+  placed AS (
+    SELECT d.id AS deal_id, here.id AS location_id, here.address
+      FROM here CROSS JOIN deals d ON d.location_id = here.id AND d.status = 'live'
+    UNION
+    SELECT dl.deal_id, here.id, here.address FROM here CROSS JOIN deal_locations dl ON dl.location_id = here.id
+  )
+  SELECT d.id, d.slug, d.restaurant, d.title, d.category, d.cuisine, d.price, d.schedule, d.address,
+         d.verification_status, d.verified_at, d.created_at, d.updated_at, d.description,
+         json_group_array(json_array(p.location_id, p.address)) AS branches,
+         (SELECT json_group_array(s.days) FROM deal_schedules s WHERE s.deal_id = d.id) AS schedule_days
+    FROM placed p CROSS JOIN deals d ON d.id = p.deal_id
+   WHERE ${currentDealPredicate} AND COALESCE(d.location_scope, '') <> 'national'
+   GROUP BY d.id
+   ORDER BY d.restaurant, d.title, d.id`;
+
 /**
  * Every public deal that runs at an operating branch in the city, one entry per restaurant and
  * offer. A deal is in the city when its own branch is, or when it lists a branch there
- * (deal_locations) - a chain's offer carries its home branch on the row and the rest beside it.
- * National chain promotions are left out: they run everywhere, and say nothing about this city.
+ * (deal_locations) - a chain's offer carries its home branch on the row, which may be in another
+ * city entirely, and the rest beside it. National chain promotions are left out: they run
+ * everywhere, and say nothing about this city.
  */
 export async function cityDeals(db: D1Database, city: CityKey): Promise<CityDeal[]> {
-  const where = [city.name, city.region || "", city.country];
-  const [dealRows, scheduleRows, branchRows] = await Promise.all([
-    db.prepare(
-      `SELECT d.id, d.slug, d.restaurant, d.title, d.category, d.cuisine, d.price, d.schedule, d.address,
-              d.verification_status, d.verified_at, d.created_at, d.updated_at, d.description
-         FROM deals d
-        WHERE ${currentDealPredicate}
-          AND COALESCE(d.location_scope, '') <> 'national'
-          AND (d.location_id IN (SELECT l.id FROM restaurant_locations l WHERE ${IN_CITY})
-               OR d.id IN (SELECT dl.deal_id FROM deal_locations dl JOIN restaurant_locations l ON l.id = dl.location_id WHERE ${IN_CITY}))
-        ORDER BY d.restaurant, d.title, d.id`,
-    ).bind(...where, ...where).all<Row>(),
-    db.prepare(
-      `SELECT s.deal_id, s.days FROM deal_schedules s
-         JOIN deals d ON d.id = s.deal_id
-        WHERE ${currentDealPredicate}
-          AND (d.location_id IN (SELECT l.id FROM restaurant_locations l WHERE ${IN_CITY})
-               OR d.id IN (SELECT dl.deal_id FROM deal_locations dl JOIN restaurant_locations l ON l.id = dl.location_id WHERE ${IN_CITY}))`,
-    ).bind(...where, ...where).all<{ deal_id: string; days: string }>(),
-    // The deal's branches in this city: its own, and the ones it lists. A chain's offer carries its
-    // home branch on the row, which may be in another city entirely.
-    db.prepare(
-      `SELECT d.id AS deal_id, l.id AS location_id, l.address AS address FROM deals d
-         JOIN restaurant_locations l ON l.id = d.location_id
-        WHERE ${currentDealPredicate} AND ${IN_CITY}
-       UNION
-       SELECT d.id, l.id, l.address FROM deals d
-         JOIN deal_locations dl ON dl.deal_id = d.id
-         JOIN restaurant_locations l ON l.id = dl.location_id
-        WHERE ${currentDealPredicate} AND ${IN_CITY}`,
-    ).bind(...where, ...where).all<{ deal_id: string; location_id: string; address: string }>(),
-  ]);
+  const { results } = await db.prepare(CITY_DEALS_SQL).bind(city.name, city.region || "", city.country).all<PlacedRow>();
 
   // A deal's weekdays, as the topic pages name them ("Mon"). From its deal_schedules rows when it
   // has any that name a day, read the way the home page reads them (any case, whole or short, or
   // 0-6); otherwise from its schedule text, as the home page's "on now" and day filter do. The day
   // pages used to read the rows alone, and the research passes add deals with no rows, so every
   // deal listed since then was missing from /monday ... /sunday while the home page showed it.
-  const daysOf = new Map<string, Set<string>>();
-  for (const { deal_id, days } of scheduleRows.results || []) {
-    const set = daysOf.get(deal_id) || new Set<string>();
-    for (const day of scheduleRowDays(days)) set.add(SHORT_DAY[day]);
-    daysOf.set(deal_id, set);
-  }
-  const weekdaysOf = (row: Row) => {
-    const fromRows = daysOf.get(row.id);
-    if (fromRows && fromRows.size) return fromRows;
+  const weekdaysOf = (row: PlacedRow) => {
+    const fromRows = new Set((JSON.parse(row.schedule_days) as (string | null)[]).flatMap(scheduleRowDays).map((day) => SHORT_DAY[day]));
+    if (fromRows.size) return fromRows;
     return new Set(scheduleWeekdays(String(row.schedule || "")).map((day) => SHORT_DAY[day]));
   };
 
-  const branchesOf = new Map<string, Map<string, string>>();
-  for (const { deal_id, location_id, address } of branchRows.results || []) {
-    const branches = branchesOf.get(deal_id) || new Map<string, string>();
-    branches.set(location_id, address);
-    branchesOf.set(deal_id, branches);
-  }
   // Per entry, every branch in this city that it runs at, so a chain's offer counts its branches
   // here and never shows the address of a branch somewhere else.
   const entryBranches = new Map<string, Map<string, string>>();
 
   const folded = new Map<string, CityDeal>();
-  for (const row of dealRows.results || []) {
+  for (const row of results || []) {
     const key = cityDealKey(row.restaurant, row.title);
     const existing = folded.get(key);
     const branches = entryBranches.get(key) || new Map<string, string>();
-    for (const [id, address] of branchesOf.get(row.id) || []) branches.set(id, address);
+    for (const [id, address] of JSON.parse(row.branches) as [string, string][]) branches.set(id, address);
     entryBranches.set(key, branches);
     if (existing) {
       for (const day of weekdaysOf(row)) if (!existing.days.includes(day)) existing.days.push(day);
@@ -327,87 +318,54 @@ export async function guideCities(db: D1Database): Promise<GuideCity[]> {
   return (results || []).map((row) => ({ ...row, slug: citySlug(row.name, row.region) }));
 }
 
-// The guide reads, held for ten minutes per isolate, the way homeListings holds the home page's.
+// The guide reads as the pages make them: from the list the deploy baked, and from D1 only where it
+// baked none (app/deploy-lists.ts). Every guide page, every topic page under it and every deal page
+// in a guide city needs its city's deals, and the guide pages need the list of guides too, which is
+// a read of the whole catalogue. Read on each live render, they used up D1's free 5,000,000 rows
+// before 3:05 AM Toronto on 2026-12-13, after a deploy had set a crawl of the site rendering again,
+// and again on 2026-12-29.
 //
-// Every guide page, every topic and day page under it, and every deal page in a guide city read
-// cityDeals for that city, and the guide pages read guideCities too. Each of those queries walks
-// the whole public catalogue: the predicates that place a deal in a city are an OR across its own
-// branch and the branches it lists, which no index answers, so a read costs about as many rows as
-// there are deals, whichever city it is for. Read afresh on every render, Ottawa's deal pages alone
-// read Ottawa's guide once each, and a deploy - a new cache namespace, so every page in every colo
-// renders again on its next visit - turned a crawl of the site into millions of rows in a morning:
-// on 2026-12-13 the account passed D1's free 5,000,000 rows a day before 3:05 AM Toronto, and D1
-// refused every read until midnight UTC.
-//
-// Held, an isolate reads each city's guide once per TTL however many pages it renders from it. The
-// guides change only when staff check or publish deals, and the pages built from them are already
-// served up to EDGE_CACHE_FRESH_MS old (worker/index.ts), so ten minutes more is not news to a
-// reader. The raw readers stay exported unheld: tests change the catalogue between reads, and a
-// caller that must see a write it just made should call them directly.
-const GUIDE_TTL_MS = 10 * 60_000;
-// A ceiling on the cities held at once, well above the number of guides, so a run of addresses for
-// cities that are not guides cannot grow the map without bound.
-const GUIDE_CITIES_HELD = 500;
+// So a live guide is the guide its baked page shows, and a deal checked or published since is in
+// both from the next deploy. The raw readers stay exported: the tests change the catalogue between
+// reads, and a caller that must see a write it just made should call them directly.
 
-interface Held<T> { at: number; db: D1Database; value: Promise<T> }
-
-let heldGuideCities: Held<GuideCity[]> | null = null;
-const heldCityDeals = new Map<string, Held<CityDeal[]>>();
-
-function hold<T>(read: () => Promise<T>, db: D1Database, now: number, drop: (held: Held<T>) => void): Held<T> {
-  const held: Held<T> = { at: now, db, value: read() };
-  // A failed read is not kept: the next render tries again rather than serving the failure for the
-  // whole TTL - which matters most on exactly the day D1 is refusing reads.
-  held.value.catch(() => drop(held));
-  return held;
+/** guideCities, as the deploy knew them. What the pages should call. */
+export function cachedGuideCities(env: ListEnv, now?: number): Promise<GuideCity[]> {
+  return deployList(env, "guides", guideCities, now);
 }
 
-/** guideCities, held per isolate for GUIDE_TTL_MS. What the pages should call. */
-export function cachedGuideCities(db: D1Database, now = Date.now()): Promise<GuideCity[]> {
-  if (heldGuideCities && heldGuideCities.db === db && now - heldGuideCities.at < GUIDE_TTL_MS) return heldGuideCities.value;
-  heldGuideCities = hold(() => guideCities(db), db, now, (held) => { if (heldGuideCities === held) heldGuideCities = null; });
-  return heldGuideCities.value;
+/** cityDeals for one guide, as the deploy knew them. What the pages should call. */
+export function cachedCityDeals(env: ListEnv, city: CityKey, now?: number): Promise<CityDeal[]> {
+  return deployList(env, `guides/${slugify(city.country)}/${citySlug(city.name, city.region)}`, (db) => cityDeals(db, city), now);
 }
 
-/** cityDeals, held per isolate and city for GUIDE_TTL_MS. What the pages should call. */
-export function cachedCityDeals(db: D1Database, city: CityKey, now = Date.now()): Promise<CityDeal[]> {
-  const key = [city.name, city.region || "", city.country].join("\u0000");
-  const found = heldCityDeals.get(key);
-  if (found && found.db === db && now - found.at < GUIDE_TTL_MS) return found.value;
-  if (!found && heldCityDeals.size >= GUIDE_CITIES_HELD) {
-    for (const [stored, held] of heldCityDeals) if (now - held.at >= GUIDE_TTL_MS) heldCityDeals.delete(stored);
-    if (heldCityDeals.size >= GUIDE_CITIES_HELD) heldCityDeals.delete(heldCityDeals.keys().next().value as string);
-  }
-  const held = hold(() => cityDeals(db, city), db, now, (dropped) => { if (heldCityDeals.get(key) === dropped) heldCityDeals.delete(key); });
-  heldCityDeals.set(key, held);
-  return held.value;
+/** The deals no guide lists, as the deploy knew them. What the guides index should call. */
+export function cachedUnguidedDeals(env: ListEnv, now?: number): Promise<UnguidedDeal[]> {
+  return deployList(env, "unguided-deals", unguidedDeals, now);
+}
+
+/** The guide a city has, with the deals it lists; null when the city has too few restaurants for one. */
+export async function cityGuide(env: ListEnv, city: CityKey): Promise<{ city: GuideCity; deals: CityDeal[] } | null> {
+  const guide = await guideCityBySlug(env, citySlug(city.name, city.region));
+  return guide && guide.country === city.country ? { city: guide, deals: await cachedCityDeals(env, guide) } : null;
 }
 
 /** The guide a slug names, or undefined when no city with enough in it has that slug. */
-export async function guideCityBySlug(db: D1Database, slug: string): Promise<GuideCity | undefined> {
-  return (await guideCities(db)).find((city) => city.slug === slug);
-}
-
-/** A city Radar has, or had, a branch in, whether or not it is a guide now. */
-export interface KnownCity extends CityKey {
-  slug: string;
+async function guideCityBySlug(env: ListEnv, slug: string): Promise<GuideCity | undefined> {
+  return (await cachedGuideCities(env)).find((city) => city.slug === slug);
 }
 
 /**
- * The city a guide slug names among every city Radar has a branch in, of any status: the cities
- * that are guides, and the ones that were (or never had enough to be). Undefined for a slug no
- * branch was ever placed under. One short row per city, slugged here the way guideCities slugs
- * them, so the two cannot disagree about what a slug names. Read only on the not-found path.
+ * The slug of every city Radar has a branch in, of any status: the cities that are guides, and the
+ * ones that were (or never had enough to be). Slugged here the way guideCities slugs them, so the
+ * two cannot disagree about what a slug names. Read only on the not-found path.
  */
-export async function knownCityBySlug(db: D1Database, slug: string): Promise<KnownCity | undefined> {
+export async function knownCitySlugs(db: D1Database): Promise<string[]> {
   const { results } = await db.prepare(
-    `SELECT DISTINCT city AS name, COALESCE(region, '') AS region, country FROM restaurant_locations
+    `SELECT DISTINCT city AS name, COALESCE(region, '') AS region FROM restaurant_locations
       WHERE TRIM(COALESCE(city, '')) <> '' AND country IS NOT NULL`,
-  ).all<CityKey>();
-  for (const row of results || []) {
-    if (citySlug(row.name, row.region) === slug) return { ...row, slug };
-  }
-  return undefined;
+  ).all<Pick<CityKey, "name" | "region">>();
+  return [...new Set((results || []).map((row) => citySlug(row.name, row.region)))].sort();
 }
 
 /**
@@ -423,24 +381,25 @@ export async function knownCityBySlug(db: D1Database, slug: string): Promise<Kno
  *   - an unknown topic, or a city Radar never had a branch in -> null: a 404, so junk addresses do
  *     not become redirects to real pages
  *
- * Called only once a page has decided it is a 404, so the two reads cost nothing on a page that
- * renders. Paths are without the locale (the guides are English only).
+ * Both questions are answered from the deploy's lists: anyone can make up a guide address, and each
+ * one used to read the catalogue and every branch, 78,000 rows. Paths are without the locale (the
+ * guides are English only).
  */
-export async function cityFallback(db: D1Database, city: string, topic?: string): Promise<`/${string}` | null> {
+export async function cityFallback(env: ListEnv, city: string, topic?: string): Promise<`/${string}` | null> {
   if (topic !== undefined && !topicBySlug(topic)) return null;
-  const guide = await guideCityBySlug(db, city);
+  const guide = await guideCityBySlug(env, city);
   if (guide) return topic === undefined ? null : cityPath(guide);
-  return (await knownCityBySlug(db, city)) ? GUIDES_PATH : null;
+  return (await deployList(env, "cities", knownCitySlugs)).includes(city) ? GUIDES_PATH : null;
 }
 
 /**
  * The guide a deal's city has, or the guides index when it has none (too few restaurants, or a
  * deal with no city on record): where a public deal's address goes once the deal is gone for good.
  */
-export async function cityGuideOrIndex(db: D1Database, city: { name?: string | null; region?: string | null; country?: string | null } | null | undefined): Promise<`/${string}`> {
+export async function cityGuideOrIndex(env: ListEnv, city: { name?: string | null; region?: string | null; country?: string | null } | null | undefined): Promise<`/${string}`> {
   const name = String(city?.name || "").trim();
   if (!name) return GUIDES_PATH;
-  const guide = await guideCityBySlug(db, citySlug(name, city?.region));
+  const guide = await guideCityBySlug(env, citySlug(name, city?.region));
   return guide && (!city?.country || guide.country === city.country) ? cityPath(guide) : GUIDES_PATH;
 }
 

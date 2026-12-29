@@ -33,7 +33,7 @@
 // refused here and goes to the editor.
 
 import { parseScheduleText, type ScheduleWindow } from "./schedule-text";
-import { sourceKind, type SourceKind } from "./review-queue";
+import { COVERED_SQL, sourceKind, type SourceKind } from "./review-queue";
 import { DEAL_PLACES_SQL, drinkIssuesForRow, type DrinkRuleIssue } from "./drink-rules";
 
 /** The most ids the request reader accepts. The route then refuses anything but exactly one. */
@@ -44,20 +44,32 @@ export const DRAFT_REVIEW_LIMIT = 300;
 /**
  * Every draft, with what the reviewer reads and what publishing needs. Drafts in a market Radar
  * covers first (a published deal there has readers), then the oldest.
+ *
+ * Which drafts are on the screen is decided first, from the deals alone, and only those are looked
+ * up in the tables beside them: SQLite works out every column of every row before it sorts, so
+ * asked for in one step the screen read them all for the whole backlog. The reminders' index is
+ * named because D1 otherwise read every open reminder again for each draft (docs/D1-BUDGET.md).
  */
-export const DRAFT_REVIEW_SQL = `SELECT d.id,d.restaurant,d.title,d.emoji,d.category,d.city,d.address,d.price,d.schedule,d.terms,d.restrictions,
+export const DRAFT_REVIEW_SQL = `WITH page AS MATERIALIZED (
+    SELECT d.id,${COVERED_SQL} covered FROM deals d
+     WHERE d.status='draft' AND d.deleted_at IS NULL
+     ORDER BY covered DESC,d.created_at,d.id
+     LIMIT ${DRAFT_REVIEW_LIMIT}
+  )
+  SELECT d.id,d.restaurant,d.title,d.emoji,d.category,d.city,d.address,d.price,d.schedule,d.terms,d.restrictions,
     d.expires_at,d.internal_notes,d.source_url,d.location_id,d.verification_status,d.created_at,
     d.description,d.cuisine,d.location_scope,r.country national_country,r.footprint,${DEAL_PLACES_SQL} places,
     r.website,l.region region,COALESCE(l.country,r.country) country,COALESCE(l.full_postal,l.postal_prefix) postal,
     (SELECT COUNT(*) FROM deal_schedules s WHERE s.deal_id=d.id) schedules,
     (SELECT COUNT(*) FROM deal_locations dl WHERE dl.deal_id=d.id AND dl.location_id=d.location_id) offer_location,
     (SELECT COUNT(*) FROM deal_locations dl WHERE dl.deal_id=d.id) locations,
-    (SELECT json_extract(s.details,'$.note') FROM staff_reminders s WHERE s.deal_id=d.id AND s.kind='new_draft' AND s.status='open' ORDER BY s.created_at DESC LIMIT 1) research_note,
-    EXISTS(SELECT 1 FROM market_coverage m WHERE m.market=d.city OR (m.market='Ottawa–Gatineau' AND d.city IN ('Ottawa','Gatineau'))) covered
-  FROM deals d LEFT JOIN restaurants r ON r.id=d.restaurant_id LEFT JOIN restaurant_locations l ON l.id=d.location_id
-  WHERE d.status='draft' AND d.deleted_at IS NULL
-  ORDER BY covered DESC,d.created_at,d.id
-  LIMIT ${DRAFT_REVIEW_LIMIT}`;
+    (SELECT json_extract(s.details,'$.note') FROM staff_reminders s INDEXED BY idx_staff_reminders_once WHERE s.kind='new_draft' AND s.deal_id=d.id AND s.status='open' ORDER BY s.created_at DESC LIMIT 1) research_note,
+    page.covered
+  FROM page CROSS JOIN deals d ON d.id=page.id LEFT JOIN restaurants r ON r.id=d.restaurant_id LEFT JOIN restaurant_locations l ON l.id=d.location_id
+  ORDER BY page.covered DESC,d.created_at,d.id`;
+
+/** The same row for one draft (bind its id), or none once it is published, archived or deleted. */
+export const DRAFT_REVIEW_ONE_SQL = DRAFT_REVIEW_SQL.replace("WHERE d.status='draft'", "WHERE d.id=? AND d.status='draft'");
 
 export interface DraftReviewRow {
   id: string;
@@ -233,6 +245,10 @@ export function planDraftPublish(items: readonly DraftBatchItem[], rows: readonl
 // The writes. Each takes the deal ids as one JSON array and touches only rows still 'draft', so a
 // deal published or archived by somebody else between the read and this batch is left alone by
 // every statement alike. The deals UPDATE runs last of the four, since the others test its status.
+//
+// The plus before a status takes it out of SQLite's choice of index. Without statistics it finds
+// the drafts by status and looks for the one named among them, which read the whole backlog again,
+// four times over, for each draft decided (docs/D1-BUDGET.md).
 
 /** Binds: JSON array of {deal, display, days, start, end, timezone}. */
 export const DRAFT_INSERT_SCHEDULES_SQL = `INSERT INTO deal_schedules(deal_id,display_text,days,start_time,end_time,timezone)
@@ -243,7 +259,7 @@ export const DRAFT_INSERT_SCHEDULES_SQL = `INSERT INTO deal_schedules(deal_id,di
 /** Binds: verified_by, notes, JSON array of ids. Same row the single verify writes. */
 export const DRAFT_VERIFY_EVENTS_SQL = `INSERT INTO verification_events(deal_id,status,method,source_url,verified_by,notes)
   SELECT d.id,'verified','source_review',d.source_url,?,? FROM deals d
-   WHERE d.id IN (SELECT value FROM json_each(?)) AND d.status='draft' AND d.deleted_at IS NULL`;
+   WHERE d.id IN (SELECT value FROM json_each(?)) AND +d.status='draft' AND d.deleted_at IS NULL`;
 
 /** Binds: JSON array of ids. Confirms the deal's primary branch, as the single verify does by default. */
 export const DRAFT_CONFIRM_LOCATIONS_SQL = `UPDATE deal_locations
@@ -260,7 +276,7 @@ export const DRAFT_CONFIRM_LOCATIONS_SQL = `UPDATE deal_locations
 export const DRAFT_AUDIT_SQL = `INSERT INTO audit_log(actor_id,actor_role,action,target_type,target_id,request_id,reason,details)
   SELECT ?1,?2,?3,'deal',d.id,?4,?5,json_object('via','draft_review','batchSize',?6,'status',?7,'confirmedLocations',?8,'restaurant',d.restaurant,'title',d.title,'city',d.city)
     FROM deals d
-   WHERE d.id IN (SELECT value FROM json_each(?9)) AND d.status='draft' AND d.deleted_at IS NULL`;
+   WHERE d.id IN (SELECT value FROM json_each(?9)) AND +d.status='draft' AND d.deleted_at IS NULL`;
 
 /**
  * Binds: JSON array of ids. Verified and live in one step, the result of verify then lifecycle.
@@ -268,10 +284,10 @@ export const DRAFT_AUDIT_SQL = `INSERT INTO audit_log(actor_id,actor_role,action
  */
 export const DRAFT_PUBLISH_SQL = `UPDATE deals
      SET verification_status='verified',verified_at=CURRENT_TIMESTAMP,status='live',active=1,updated_at=CURRENT_TIMESTAMP
-   WHERE id IN (SELECT value FROM json_each(?)) AND status='draft' AND deleted_at IS NULL
+   WHERE id IN (SELECT value FROM json_each(?)) AND +status='draft' AND deleted_at IS NULL
   RETURNING id`;
 
 /** Binds: JSON array of ids. Returns the ids it changed. */
 export const DRAFT_ARCHIVE_SQL = `UPDATE deals SET status='archived',active=0,updated_at=CURRENT_TIMESTAMP
-   WHERE id IN (SELECT value FROM json_each(?)) AND status='draft' AND deleted_at IS NULL
+   WHERE id IN (SELECT value FROM json_each(?)) AND +status='draft' AND deleted_at IS NULL
   RETURNING id`;

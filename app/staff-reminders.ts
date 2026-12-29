@@ -88,14 +88,29 @@ export const CLEAR_STAFF_REMINDERS_SQL = `UPDATE staff_reminders
        OR (staff_reminders.kind='recheck' AND d.status='live' AND d.verified_at IS staff_reminders.basis)
        OR (staff_reminders.kind='new_draft' AND d.status='draft')))`;
 
-/** Open reminders for the workspace, most urgent first: endings by date, then checks, then drafts. */
+/**
+ * The same for the deals named (one JSON array of ids), which is all that a decision on a draft can
+ * have moved. Clearing every open reminder with each one read a few thousand rows a draft, and a
+ * backlog is cleared hundreds at a time.
+ */
+export const CLEAR_REMINDERS_OF_DEALS_SQL = CLEAR_STAFF_REMINDERS_SQL
+  .replace("UPDATE staff_reminders", "UPDATE staff_reminders INDEXED BY idx_staff_reminders_once")
+  .replace("WHERE status='open'", "WHERE kind IN ('expiring','recheck','new_draft') AND deal_id IN (SELECT value FROM json_each(?)) AND status='open'");
+
+/**
+ * Open reminders for the workspace, most urgent first: endings by date, then checks, then drafts.
+ *
+ * A reminder's basis is the date it is about, so the first 200 are the start of an index kept in this
+ * order (drizzle/0202), named because D1 has no current statistics to choose it by. Sorted by the
+ * deal's own dates instead, the list read every open reminder and its deal to answer with 200 of
+ * them, after every action on the overview; and when a whole catalogue's checks come due, that is all
+ * of it.
+ */
 export const OPEN_STAFF_REMINDERS_SQL = `SELECT s.id,s.kind,s.deal_id,s.basis,s.details,s.created_at,
          d.restaurant,d.title,d.emoji,d.city,d.status deal_status,d.expires_at,d.verified_at,d.source_url,d.owner_confirmed_at
-    FROM staff_reminders s JOIN deals d ON d.id=s.deal_id AND d.deleted_at IS NULL
+    FROM staff_reminders s INDEXED BY idx_staff_reminders_open CROSS JOIN deals d ON d.id=s.deal_id AND d.deleted_at IS NULL
    WHERE s.status='open'
-   ORDER BY CASE s.kind WHEN 'expiring' THEN 0 WHEN 'recheck' THEN 1 ELSE 2 END,
-            CASE s.kind WHEN 'expiring' THEN datetime(d.expires_at) WHEN 'recheck' THEN datetime(d.verified_at) ELSE s.created_at END,
-            s.id
+   ORDER BY s.kind<>'expiring',s.kind<>'recheck',iif(s.kind='new_draft',s.created_at,s.basis),s.id
    LIMIT 200`;
 
 export interface StaffReminder {

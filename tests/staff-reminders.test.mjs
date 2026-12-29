@@ -5,7 +5,7 @@ import { freshDatabase, harness, post } from "./route-harness.mjs";
 // The daily renew-or-confirm reminders (drizzle/0066, app/staff-reminders.ts), run against a
 // database built from the real migrations and through the real admin handler.
 
-const { isReminderHour, sweepStaffReminders } = await import("../app/staff-reminders.ts");
+const { OPEN_STAFF_REMINDERS_SQL, isReminderHour, sweepStaffReminders } = await import("../app/staff-reminders.ts");
 const { GET: adminGet, POST: adminPost } = await import("../app/api/admin/route.ts");
 
 const ADMIN = "https://radar.cheap/api/admin";
@@ -94,6 +94,29 @@ test("a new end date that is itself ending soon gets a new reminder", async () =
   db.prepare("UPDATE deals SET expires_at=datetime('now','+6 days') WHERE id='deal'").run();
   await sweepStaffReminders(D1(), NOON_EDT);
   assert.deepEqual(reminders(db).map((r) => r.status), ["cleared", "open"]);
+});
+
+test("the most urgent two hundred are listed: endings by date, then checks by date, then drafts as they were found", () => {
+  const db = freshDatabaseWithoutReminders();
+  const add = db.prepare("INSERT INTO staff_reminders(id,kind,deal_id,basis,created_at) VALUES(?,?,?,?,?)");
+  const day = (n) => new Date(Date.UTC(2026, 0, n)).toISOString().slice(0, 19).replace("T", " ");
+  // Written in an order that is none of theirs, the drafts by several routines (their basis).
+  for (let i = 0; i < 90; i++) {
+    const at = (i * 37) % 90;
+    for (const kind of ["new_draft", "recheck", "expiring"]) {
+      const id = `${kind}-${String(at).padStart(2, "0")}`;
+      addDeal(db, id, { status: kind === "new_draft" ? "draft" : "live", expires: kind === "expiring" ? `'${day(at)}'` : null, verified: `'${day(at)}'` });
+      add.run(`rem-${id}`, kind, id, kind === "new_draft" ? ["research", "a-later-scan"][at % 2] : day(at), day(kind === "new_draft" ? at : 100));
+    }
+  }
+  db.prepare("UPDATE deals SET deleted_at=CURRENT_TIMESTAMP WHERE id='expiring-00'").run();
+  db.prepare("UPDATE staff_reminders SET status='done' WHERE id='rem-recheck-00'").run();
+  const expected = ["expiring", "recheck", "new_draft"].flatMap((kind) => Array.from({ length: 90 }, (_, at) => `rem-${kind}-${String(at).padStart(2, "0")}`))
+    .filter((id) => id !== "rem-expiring-00" && id !== "rem-recheck-00").slice(0, 200);
+  assert.deepEqual(db.prepare(OPEN_STAFF_REMINDERS_SQL).all().map((row) => row.id), expected);
+  // Read from the index in that order, and stopped at two hundred, however many are open.
+  assert.deepEqual(db.prepare(`EXPLAIN QUERY PLAN ${OPEN_STAFF_REMINDERS_SQL}`).all().map((row) => row.detail),
+    ["SCAN s USING INDEX idx_staff_reminders_open", "SEARCH d USING INDEX sqlite_autoindex_deals_1 (id=?)"]);
 });
 
 test("staff see open reminders and can mark one done, which keeps it closed", async () => {

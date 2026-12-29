@@ -58,9 +58,15 @@ const DATASETS: Record<string, Dataset> = {
     filename: "radar-restaurants",
     columns: ["id", "name", "website", "city", "region", "country", "status", "has_photo", "created_at"],
     async read() {
+      // The place is the branch's: a restaurant has none of its own, and a chain, which is in many,
+      // is left without one. This asked restaurants for a city it has never had, and so every
+      // restaurant export failed.
       const { results } = await env.DB.prepare(
-        `SELECT id,name,website,city,region,country,status,CASE WHEN photo_url IS NULL OR photo_url='' THEN 'No' ELSE 'Yes' END has_photo,created_at
-           FROM restaurants ORDER BY name LIMIT ${MAX_ROWS}`,
+        `SELECT r.id,r.name,r.website,l.city,l.region,COALESCE(r.country,l.country) country,r.status,
+                CASE WHEN r.photo_url IS NULL OR r.photo_url='' THEN 'No' ELSE 'Yes' END has_photo,r.created_at
+           FROM restaurants r LEFT JOIN restaurant_locations l
+             ON l.id=(SELECT MIN(b.id) FROM restaurant_locations b WHERE b.restaurant_id=r.id AND r.is_chain=0)
+          ORDER BY r.name LIMIT ${MAX_ROWS}`,
       ).all<Record<string, unknown>>();
       return results;
     },
