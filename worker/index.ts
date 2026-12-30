@@ -1868,13 +1868,21 @@ const worker = {
     // The daily rebuild. Deal pages are prerendered at deploy, so a price fixed in admin reaches
     // its static page only on the next deploy, and a Worker cannot redeploy itself. Deploys run on
     // Cloudflare Workers Builds (docs/DEPLOY.md), which a deploy hook can start: once a day, at
-    // DAILY_REBUILD_HOUR_UTC, this asks for one. Without DEPLOY_HOOK_URL set it is skipped.
-    if (env.DEPLOY_HOOK_URL && isDailyRebuildHour(new Date(event?.scheduledTime ?? Date.now()))) {
-      try {
-        const response = await fetch(env.DEPLOY_HOOK_URL, { method: "POST" });
-        if (!response.ok) await recordCronFailure(env, "daily_rebuild_failed", "deploy-hook", { status: response.status });
-      } catch (cause) {
-        await recordCronFailure(env, "daily_rebuild_failed", "deploy-hook", failureDetails(cause));
+    // DAILY_REBUILD_HOUR_UTC, this asks for one. Without DEPLOY_HOOK_URL there is nothing to ask,
+    // and that is recorded: on 2026-12-30 no rebuild had gone out and nothing anywhere said so.
+    //
+    // Whoever has the hook's URL can start a deploy with it, so no record carries it. That rules out
+    // failureDetails here: the error for an address that does not parse quotes the address.
+    if (isDailyRebuildHour(new Date(event?.scheduledTime ?? Date.now()))) {
+      if (!env.DEPLOY_HOOK_URL) {
+        await recordCronFailure(env, "daily_rebuild_skipped", "deploy-hook", { missing: "DEPLOY_HOOK_URL" });
+      } else {
+        try {
+          const response = await fetch(env.DEPLOY_HOOK_URL, { method: "POST" });
+          if (!response.ok) await recordCronFailure(env, "daily_rebuild_failed", "deploy-hook", { status: response.status });
+        } catch {
+          await recordCronFailure(env, "daily_rebuild_failed", "deploy-hook", { error: "The deploy hook could not be reached, or DEPLOY_HOOK_URL is not a web address" });
+        }
       }
     }
 

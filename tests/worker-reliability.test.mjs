@@ -386,31 +386,37 @@ test("a deal page's URL variants redirect to the one real URL", async () => {
   await flight.body?.cancel();
 });
 
+// D1 for the hourly job: nothing is due, statements beginning with one of `failing` are refused, and
+// the audit rows it writes are kept.
+function cronD1(failing = []) {
+  const ran = [];
+  const audit = [];
+  const prepare = (sql) => {
+    const statement = {
+      bind: (...args) => { statement.args = args; return statement; },
+      run: async () => {
+        const kind = failing.find((prefix) => sql.trim().startsWith(prefix));
+        ran.push(kind || sql.trim().slice(0, 30));
+        if (kind) throw new Error(`D1_ERROR: ${kind} refused`);
+        if (sql.includes("INSERT INTO audit_log")) audit.push(statement.args);
+        return { meta: { changes: 0 } };
+      },
+      // The account purge asks which accounts are due; none are.
+      all: async () => ({ results: [] }),
+    };
+    return statement;
+  };
+  return { db: { prepare }, ran, audit };
+}
+// The hour is given rather than left to the clock: the noon run also asks for the daily rebuild.
+const at = (hour) => ({ scheduledTime: Date.parse(`2026-12-30T${hour}:00:00Z`), cron: "0 * * * *" });
+
 // The expiry and commission steps used to run bare at the top of scheduled(), so a single D1 error
 // in either rejected the whole run before any job route was reached.
 test("a failing cron step is recorded and the steps after it still run", async () => {
   const worker = await isolate();
-  const ran = [];
-  const audit = [];
-  const failing = new Set(["UPDATE deals", "UPDATE creator_commissions"]);
-  const db = {
-    prepare: (sql) => {
-      const statement = {
-        bind: (...args) => { statement.args = args; return statement; },
-        run: async () => {
-          const kind = [...failing].find((prefix) => sql.trim().startsWith(prefix));
-          ran.push(kind || sql.trim().slice(0, 30));
-          if (kind) throw new Error(`D1_ERROR: ${kind} refused`);
-          if (sql.includes("INSERT INTO audit_log")) audit.push(statement.args);
-          return { meta: { changes: 0 } };
-        },
-        // The account purge asks which accounts are due; none are.
-        all: async () => ({ results: [] }),
-      };
-      return statement;
-    },
-  };
-  await worker.scheduled({}, { DB: db }, CTX);
+  const { db, ran, audit } = cronD1(["UPDATE deals", "UPDATE creator_commissions"]);
+  await worker.scheduled(at("15"), { DB: db }, CTX);
   assert.ok(ran.includes("UPDATE deals"), "expiry ran");
   assert.ok(ran.includes("UPDATE creator_commissions"), "maturing still ran after expiry failed");
   const actions = audit.map((args) => args[0]);
@@ -420,8 +426,46 @@ test("a failing cron step is recorded and the steps after it still run", async (
   // And when D1 refuses everything, audit rows included, the run still completes rather than
   // rejecting: there is nothing left to record the failure in, but the jobs are still owed a turn.
   const down = { prepare: () => ({ bind() { return this; }, run: async () => { throw new Error("D1 is down"); } }) };
-  await worker.scheduled({}, { DB: down }, CTX);
+  await worker.scheduled(at("15"), { DB: down }, CTX);
   assert.ok(logged.some((line) => line.includes("deal_expiry_failed")), "the lost audit row is at least logged");
+});
+
+// The rebuild used to be left out in silence when its secret was missing. On 2026-12-30 none went
+// out, and the audit log looked the way it does on a day when one had.
+test("a daily rebuild that is not asked for, or refused, is recorded without the hook's address", async (t) => {
+  const worker = await isolate();
+  const HOOK = "https://hooks.example/deploy_hooks/whoever-has-this-can-deploy";
+  const run = async (hour, hook, answer) => {
+    const asked = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = async (url, init) => { asked.push([url, init?.method]); return answer(url); };
+    const { db, audit } = cronD1();
+    try { await worker.scheduled(at(hour), { DB: db, DEPLOY_HOOK_URL: hook }, CTX); } finally { globalThis.fetch = real; }
+    return { asked, audit: audit.map(([action, target, details]) => [action, target, JSON.parse(details)]) };
+  };
+  const started = () => Response.json({ success: true });
+
+  await t.test("asked for at noon, and only then", async () => {
+    assert.deepEqual(await run("12", HOOK, started), { asked: [[HOOK, "POST"]], audit: [] });
+    assert.deepEqual(await run("11", HOOK, started), { asked: [], audit: [] });
+    assert.deepEqual(await run("13", undefined, started), { asked: [], audit: [] }, "an hour with no rebuild in it has nothing to report");
+  });
+  await t.test("no secret", async () => {
+    for (const unset of [undefined, ""]) {
+      assert.deepEqual(await run("12", unset, started), { asked: [], audit: [["daily_rebuild_skipped", "deploy-hook", { missing: "DEPLOY_HOOK_URL" }]] });
+    }
+  });
+  await t.test("refused by Cloudflare", async () => {
+    const { audit } = await run("12", HOOK, () => new Response("no such hook", { status: 404 }));
+    assert.deepEqual(audit, [["daily_rebuild_failed", "deploy-hook", { status: 404 }]]);
+  });
+  await t.test("never sent", async () => {
+    // What the runtime says of a value pasted without its https://, or with quotes around it.
+    const { audit } = await run("12", HOOK, (url) => { throw new TypeError(`Invalid URL: ${url}`); });
+    assert.deepEqual(audit.map(([action]) => action), ["daily_rebuild_failed"]);
+    assert.doesNotMatch(JSON.stringify(audit), /hooks\.example|whoever-has-this/);
+    assert.ok(!logged.some((line) => line.includes("whoever-has-this")), "nor in the log");
+  });
 });
 
 // The catalogues were a dynamic import per render, a lazily loaded chunk per locale that every

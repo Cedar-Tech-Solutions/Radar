@@ -40,6 +40,8 @@ interface AuditFilters {
 const NO_FILTERS: AuditFilters = { q: "", actor: "", action: "", target: "", from: "", to: "" };
 
 const words = (value: string) => value.replaceAll("_", " ");
+// What Radar does by itself, the hourly job above all, is logged as "system:…", which is no account.
+const actorName = (id: string, name: string | null, unnamed: string) => name || (id.startsWith("system:") ? "Radar" : unnamed);
 const lowerFirst = (value: string) => value.charAt(0).toLowerCase() + value.slice(1);
 // The owner-approval actions, as the end of "a request to ...". For decisions logged before the
 // request's summary was kept with them.
@@ -101,6 +103,7 @@ const DETAIL_LABELS: Record<string, string> = {
   changed: "Deals changed",
   fixed: "Fixed",
   failed: "Failed",
+  missing: "Not set",
   drinkRules: "Drink rules",
 };
 
@@ -202,6 +205,10 @@ function describe(event: AuditRow, details: Record<string, unknown>): string {
       return "withdrew their own request for an owner's approval";
     case "export_data":
       return `exported ${words(event.target_id)}${typeof details.rows === "number" ? ` (${details.rows} rows)` : ""}`;
+    case "daily_rebuild_skipped":
+      return "skipped the daily site rebuild, because the Worker has no DEPLOY_HOOK_URL secret";
+    case "daily_rebuild_failed":
+      return "could not start the daily site rebuild";
     default:
       return `${words(event.action)} on ${words(event.target_type)} ${event.target_id}`;
   }
@@ -344,7 +351,7 @@ export default function AuditTab() {
         </label>
       </div>
       <div className="sw-audit-filters" role="group" aria-label="Filter the audit log">
-        {select("Filter by person", "actor", (facets?.actors || []).map((a) => ({ value: a.id, label: `${a.name || a.id}${a.role ? ` (${formatRole(a.role)})` : ""}` })), "Everyone")}
+        {select("Filter by person", "actor", (facets?.actors || []).map((a) => ({ value: a.id, label: `${actorName(a.id, a.name, a.id)}${a.role ? ` (${formatRole(a.role)})` : ""}` })), "Everyone")}
         {select("Filter by action", "action", (facets?.actions || []).map((a) => ({ value: a, label: words(a) })), "All actions")}
         {select("Filter by record type", "target", (facets?.targetTypes || []).map((t) => ({ value: t, label: words(t) })), "All record types")}
         <label className="sw-audit-date">
@@ -386,7 +393,7 @@ export default function AuditTab() {
                     const at = sqlDate(event.created_at);
                     const parsed = parseDetails(event.details);
                     const detailMap = Object.fromEntries(parsed.entries);
-                    const name = event.actor_name || event.actor_email || "Someone no longer on record";
+                    const name = actorName(event.actor_id, event.actor_name || event.actor_email, "Someone no longer on record");
                     const expanded = expandedId === event.id;
                     const panelId = `audit-more-${event.id}`;
                     const dealLink = event.target_type === "deal" ? event.target_id : typeof detailMap.dealId === "string" ? detailMap.dealId : "";

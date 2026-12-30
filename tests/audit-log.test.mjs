@@ -129,6 +129,9 @@ test("the route only reads, and the screen offers no way to change an entry", ()
   // Details are labelled rows, not a JSON dump, and a deal entry links to the deal.
   assert.doesNotMatch(tab, /JSON\.stringify/);
   assert.match(tab, /openTab\("deals", `\?deal=\$\{encodeURIComponent\(dealLink\)\}`\)/);
+  // The hourly job is nobody's account, which is not the same as the account of somebody who left.
+  assert.match(tab, /id\.startsWith\("system:"\) \? "Radar"/);
+  assert.match(tab, /case "daily_rebuild_skipped":\s*return "skipped the daily site rebuild, because/);
 });
 
 test("the roles grid left the Users tab for its own component", () => {
