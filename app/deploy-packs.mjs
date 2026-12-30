@@ -134,33 +134,34 @@ function pieces(reader) {
 }
 
 // How many packs each kind has, per asset binding (a deploy replaces every isolate, so for the
-// isolate's life). A deploy that baked no packs (vinext dev, the tests, one that skipped the
-// prerender) has no index; that is asked again after a while rather than on every page.
-const NO_INDEX_MS = 60_000;
-/** @type {WeakMap<object, { until: number, counts: Promise<Record<string, number> | null> }>} */
+// isolate's life). Only an index that was read is kept. One that could not be - a deploy that baked
+// no packs (vinext dev, the tests), or a read that failed once - is asked for again by the next
+// page: a miss costs what asking for a page's own file used to, and an isolate that remembered one
+// bad read would render every deal page and guide for as long as it remembered.
+/** @type {WeakMap<object, Promise<Record<string, number> | null>>} */
 const indexes = new WeakMap();
 
-/** @param {{ fetch(request: Request): Promise<Response> }} assets @param {number} now */
-function packCounts(assets, now) {
+/** @param {{ fetch(request: Request): Promise<Response> }} assets */
+function packCounts(assets) {
   const held = indexes.get(assets);
-  if (held && now < held.until) return held.counts;
-  const entry = { until: Infinity, counts: /** @type {Promise<Record<string, number> | null>} */ (Promise.resolve(null)) };
-  entry.counts = (async () => {
+  if (held) return held;
+  const counts = (async () => {
     try {
       const file = await assets.fetch(new Request(`https://assets.local${PACK_INDEX_PATH}`));
-      if (file.status !== 200) {
+      if (file.status === 200) {
+        const index = JSON.parse(await file.text());
+        if (index && typeof index === "object") return /** @type {Record<string, number>} */ (index);
+      } else {
         await file.body?.cancel();
-        entry.until = now + NO_INDEX_MS;
-        return null;
       }
-      return /** @type {Record<string, number>} */ (JSON.parse(await file.text()));
     } catch {
-      entry.until = now + NO_INDEX_MS;
-      return null;
+      // Falls through: not kept.
     }
+    if (indexes.get(assets) === counts) indexes.delete(assets);
+    return null;
   })();
-  indexes.set(assets, entry);
-  return entry.counts;
+  indexes.set(assets, counts);
+  return counts;
 }
 
 /**
@@ -170,15 +171,14 @@ function packCounts(assets, now) {
  * @param {{ fetch(request: Request): Promise<Response> } | undefined} assets
  * @param {string} kind
  * @param {string} key
- * @param {number} [now]
  * @returns {Promise<{ bytes: Uint8Array, tag: string } | null>}
  */
-export async function packedEntry(assets, kind, key, now = Date.now()) {
+export async function packedEntry(assets, kind, key) {
   if (!assets || !KIND.test(kind)) return null;
   /** @type {ReadableStreamDefaultReader<Uint8Array> | null} */
   let reader = null;
   try {
-    const counts = await packCounts(assets, now);
+    const counts = await packCounts(assets);
     const files = counts && Object.hasOwn(counts, kind) ? counts[kind] : 0;
     if (!Number.isInteger(files) || files < 1) return null;
     const file = await assets.fetch(new Request(`https://assets.local${packPath(kind, packIndex(key, files))}`));

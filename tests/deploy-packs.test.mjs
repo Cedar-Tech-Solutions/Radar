@@ -90,14 +90,21 @@ test("a miss is null, never an error: no index, no such kind, no such key, a mis
   assert.equal(await packedEntry(binding({ ...files, [packPath("deals-en", 0)]: Buffer.from("not a pack at all, only words") }), "deals-en", "a"), null);
 });
 
-test("a deploy with no index is asked again after a minute, not on every page", async () => {
-  const assets = binding({});
-  const T0 = 1_000_000;
-  assert.equal(await packedEntry(assets, "deals-en", "a", T0), null);
-  assert.equal(await packedEntry(assets, "deals-en", "b", T0 + 30_000), null);
-  assert.deepEqual(assets.asked, [PACK_INDEX_PATH]);
-  assert.equal(await packedEntry(assets, "deals-en", "a", T0 + 61_000), null);
+test("an index that could not be read is not remembered: the next page asks again, and is served once it is there", async () => {
+  const files = {};
+  const assets = binding(files);
+  assert.equal(await packedEntry(assets, "deals-en", "a"), null);
+  assert.equal(await packedEntry(assets, "deals-en", "a"), null);
   assert.deepEqual(assets.asked, [PACK_INDEX_PATH, PACK_INDEX_PATH]);
+  // The index arrives (a read that failed once, files still on their way after a deploy).
+  Object.assign(files, packFiles({ "/en/deals/a": page(1) }));
+  const entry = await packedEntry(assets, "deals-en", "a");
+  assert.equal(gunzipSync(entry.bytes).toString("utf8"), page(1));
+  // A binding that throws once is the same.
+  let calls = 0;
+  const flaky = { fetch: async (request) => { calls += 1; if (calls === 1) throw new Error("once"); return assets.fetch(request); } };
+  assert.equal(await packedEntry(flaky, "deals-en", "a"), null);
+  assert.ok(await packedEntry(flaky, "deals-en", "a"));
 });
 
 test("the files follow the bytes baked: a few hundred for today's catalogue, and the same pages make the same files", () => {
