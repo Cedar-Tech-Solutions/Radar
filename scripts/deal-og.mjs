@@ -4,10 +4,10 @@
 // the photo), so a link to "50c wings Mondays and Thursdays" previewed as a generic picture and the
 // offer itself was nowhere in it. The card puts the offer in the preview.
 //
-// Rendered at deploy time by scripts/prerender-deals.mjs, in plain Node, and written beside the
-// baked pages as dist/client/og/deals/<slug>.png - a file the asset layer serves without running the
-// Worker. Drawing a PNG in a Worker would cost more than a request's CPU allowance, which is the
-// whole reason deal pages are baked in the first place (see that script's header).
+// Rendered at deploy time by scripts/prerender-deals.mjs, in plain Node, and packed beside the baked
+// pages (app/deploy-packs.mjs); the Worker answers /og/deals/<slug>.png with the card's bytes.
+// Drawing a PNG in a Worker would cost more than a request's CPU allowance, which is the whole
+// reason deal pages are baked in the first place (see that script's header).
 //
 // satori and resvg come with @vercel/og, which vinext already depends on; its bundled font is Noto
 // Sans Latin, so text the font has no glyph for is dropped by `printable` rather than drawn as a box.

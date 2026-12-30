@@ -273,9 +273,11 @@ test("the icons and share images are kept for a day; the files that must be curr
     if (!/^\s/.test(line)) rules.set(current = line.trim(), []);
     else rules.get(current).push(line.trim());
   }
-  for (const path of ["/favicon.ico", "/favicon.svg", "/apple-touch-icon.png", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/og.png", "/og/deals/*", "/og/cities/*"]) {
+  for (const path of ["/favicon.ico", "/favicon.svg", "/apple-touch-icon.png", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/og.png"]) {
     assert.deepEqual(rules.get(path), ["Cache-Control: public, max-age=86400"], path);
   }
+  // A deal's or a guide's share card is not a file; the Worker sends it out of its pack for the same day.
+  assert.match(read("worker/index.ts"), /new Headers\(\{ "Content-Type": "image\/png", "Cache-Control": "public, max-age=86400"/);
   for (const path of ["/sw.js", "/robots.txt", "/sitemap.xml", "/vinext-client-entry-manifest.json"]) {
     assert.equal(rules.has(path), false, `${path} must stay revalidated on every use`);
   }

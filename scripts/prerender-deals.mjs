@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-// Prerenders every public deal page to a static file under dist/client, so the Worker can hand it
-// back from the asset binding without rendering anything. The home page, the seven static pages and
+// Prerenders every public deal page into dist/client, so the Worker can hand it back from the asset
+// binding without rendering anything. Deal pages, city guides and their share cards are packed many
+// to a file (app/deploy-packs.mjs, writePacks below): a deploy may hold 20,000 files, and a file for
+// each would be four per deal. The home page, the seven static pages and
 // the two sign-in shells are baked the same way for every locale (STATIC_PAGES), and sitemap.xml and
 // robots.txt too (see bakeCrawlerFiles).
 //
@@ -26,12 +28,15 @@
 // runs an `UPDATE sponsorships SET clicks=clicks+1`, so pointing this at the live database would
 // silently inflate every sponsor's click count by one per locale per deploy.
 import { execSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
+import { PACK_INDEX_PATH, buildPacks, packPath } from "../app/deploy-packs.mjs";
 import { renderDealImage } from "./deal-og.mjs";
 import { cityCardData, renderCityImage } from "./city-og.mjs";
 
@@ -198,6 +203,89 @@ function applyPendingMigrations(db) {
   }
 }
 
+// The deal pages, the city guides and both kinds of share card, as they are baked: kind -> key ->
+// what the pack holds for it. A kind and its keys are the Worker's (packedPage and shareCard in
+// worker/index.ts): "deals-<locale>" by slug, "guides" by the path under /en/, "og-deals" by slug and
+// "og-cities" by the path under /og/cities/. Written out last, by writePacks.
+const PACK_KINDS = [...LOCALES.map((locale) => `deals-${locale}`), "guides", "og-deals", "og-cities"];
+
+/** A short hash of what a reader is sent, which the Worker answers as the page's or the card's ETag. */
+const tagOf = (bytes) => createHash("sha256").update(bytes).digest("hex").slice(0, 16);
+
+/** Adds a page to its pack, gzipped: a fifth of its size, in the deploy and in what a request reads. */
+function packPage(packs, kind, key, html) {
+  const bytes = Buffer.from(html, "utf8");
+  // Level 9 costs half a millisecond a page more than the default and is the same bytes every run,
+  // so a page that has not changed leaves its pack's file unchanged and the deploy does not upload it.
+  packs.get(kind).set(key, { bytes: gzipSync(bytes, { level: 9 }), tag: tagOf(bytes) });
+}
+
+/** Adds a share card to its pack as it is: a PNG is already compressed. */
+function packCard(packs, kind, key, png) {
+  packs.get(kind).set(key, { bytes: png, tag: tagOf(png) });
+}
+
+// A share card is flat colour and text, and satori's PNG spends four bytes a pixel on it. Redrawn
+// with a palette it is the same picture at under half the size (42 KB to 16 KB for a deal's), which
+// is what a preview fetches and most of what the deploy uploads once the pages are gzipped. sharp
+// comes with wrangler; where it is missing or refuses an image the card ships as it was drawn.
+let sharpLoad = null;
+async function smallerPng(png) {
+  sharpLoad ??= import("sharp").then((module) => module.default, () => null);
+  const sharp = await sharpLoad;
+  if (!sharp) return png;
+  try {
+    const small = await sharp(png).png({ palette: true, effort: 1, compressionLevel: 9 }).toBuffer();
+    return small.length < png.length ? small : png;
+  } catch {
+    return png;
+  }
+}
+
+/** `work` over `items`, a few at a time: the palette pass runs off the main thread, so cards overlap. */
+async function inBatches(items, size, work) {
+  for (let start = 0; start < items.length; start += size) await Promise.all(items.slice(start, start + size).map(work));
+}
+const CARD_BATCH = 4;
+
+// Every pack and the index that says how many each kind has, under dist/client/__baked/packs/. A kind
+// with nothing in it still gets its one empty pack, so the Worker finds a file that says the page is
+// not there rather than no file at all.
+//
+// The last thing checked is the number that made this necessary: the files a deploy may hold. Past
+// it the upload is refused and the site stays as the last deploy left it, so the count is printed on
+// every deploy and a deploy that would be refused fails here, where the log says why.
+const DEPLOY_FILE_LIMIT = 20_000;
+
+function countFiles(dir) {
+  let count = 0;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) count += entry.isDirectory() ? countFiles(path.join(dir, entry.name)) : 1;
+  return count;
+}
+
+function writePacks(packs, failures) {
+  const index = {};
+  let files = 0;
+  let bytes = 0;
+  for (const [kind, entries] of packs) {
+    const built = buildPacks(entries);
+    index[kind] = built.length;
+    built.forEach((pack, number) => {
+      const outPath = path.join(CLIENT_DIR, packPath(kind, number));
+      mkdirSync(path.dirname(outPath), { recursive: true });
+      writeFileSync(outPath, pack);
+      bytes += pack.length;
+    });
+    files += built.length;
+  }
+  writeFileSync(path.join(CLIENT_DIR, PACK_INDEX_PATH), JSON.stringify(index), "utf8");
+  const entries = [...packs.values()].reduce((sum, kind) => sum + kind.size, 0);
+  log(`packed ${entries} pages and share cards into ${files} files (${Math.round(bytes / 1024 / 1024)} MB)`);
+  const total = countFiles(CLIENT_DIR);
+  log(`dist/client holds ${total} files of the ${DEPLOY_FILE_LIMIT} a deploy may have`);
+  if (total > DEPLOY_FILE_LIMIT) failures.push(`dist/client holds ${total} files, more than the ${DEPLOY_FILE_LIMIT} a deploy may have (docs/COSTS.md)`);
+}
+
 // sitemap.xml and robots.txt, rendered once here and written into dist/client beside the deal
 // pages, so the Worker never renders either for a visitor.
 //
@@ -301,8 +389,9 @@ async function bakeStaticPages(worker, env, failures) {
         failures.push(`${pathname} has no Turnstile site key`);
         continue;
       }
-      // "en.html" beside the "en" directory and "en/terms.html", never ".../index.html", for the
-      // reason the deal pages below give: a sibling file is served at the page's own address.
+      // "en.html" beside the "en" directory and "en/terms.html", never ".../index.html". With
+      // Cloudflare's default auto-trailing-slash handling a directory index is served by redirecting
+      // /x to /x/, which would change the page's canonical URL; a sibling .html file is served at /x.
       const outPath = path.join(CLIENT_DIR, `${locale}${page}.html`);
       mkdirSync(path.dirname(outPath), { recursive: true });
       writeFileSync(outPath, html, "utf8");
@@ -327,7 +416,7 @@ function cityPathsFromSitemap(xml) {
   return [...paths];
 }
 
-async function bakeCityPages(worker, env, failures, paths, pages = new Map()) {
+async function bakeCityPages(worker, env, failures, paths, packs, pages = new Map()) {
   let baked = 0;
   for (const pathname of paths) {
     const response = await worker.fetch(
@@ -341,47 +430,45 @@ async function bakeCityPages(worker, env, failures, paths, pages = new Map()) {
       failures.push(`${problem} ${pathname}`);
       continue;
     }
-    const outPath = path.join(CLIENT_DIR, `${pathname}.html`);
-    mkdirSync(path.dirname(outPath), { recursive: true });
-    writeFileSync(outPath, html, "utf8");
+    packPage(packs, "guides", pathname.slice("/en/".length), html);
     pages.set(pathname, html);
     baked += 1;
   }
   return baked;
 }
 
-// One share card per city guide and topic page, at dist/client/og/cities/<city>[/<topic>].png
+// One share card per city guide and topic page, served at /og/cities/<city>[/<topic>].png
 // (scripts/city-og.mjs, cityCardPath in app/city-pages.ts), drawn from the page just baked so the
 // card and the page never disagree. The index (/en/cities) keeps the site's own image. A card that
 // cannot be drawn leaves its page with /og.png, as a deal's does, up to the same failure limit.
-async function bakeCityCards(db, pages, failures) {
+async function bakeCityCards(db, pages, packs, failures) {
   const deals = new Map(
     db.prepare("SELECT COALESCE(slug, id) AS key, restaurant, title, category FROM deals WHERE status = 'live'")
       .all().map((row) => [row.key, row]),
   );
   let drawn = 0;
   let broken = 0;
-  let wanted = 0;
+  const cards = [];
   for (const [pathname, html] of pages) {
-    const match = pathname.match(/^\/en(\/cities\/[a-z0-9-]+(?:\/[a-z0-9-]+)?)$/);
+    const match = pathname.match(/^\/en\/cities\/([a-z0-9-]+(?:\/[a-z0-9-]+)?)$/);
     if (!match) continue;
     const data = cityCardData(html, deals);
     if (!data) {
       failures.push(`no share card data in ${pathname}`);
       continue;
     }
-    wanted += 1;
-    const outPath = path.join(CLIENT_DIR, "og", `${match[1].slice(1)}.png`);
+    cards.push({ pathname, key: match[1], data });
+  }
+  const wanted = cards.length;
+  await inBatches(cards, CARD_BATCH, async ({ pathname, key, data }) => {
     try {
-      const png = await renderCityImage(data);
-      mkdirSync(path.dirname(outPath), { recursive: true });
-      writeFileSync(outPath, png);
+      packCard(packs, "og-cities", key, await smallerPng(await renderCityImage(data)));
       drawn += 1;
     } catch (error) {
       broken += 1;
       log(`no share card for ${pathname}: ${error?.message || error}`);
     }
-  }
+  });
   if (wanted && broken / wanted > CARD_FAILURE_LIMIT) failures.push(`${broken} of ${wanted} city share cards failed to draw`);
   return drawn;
 }
@@ -531,14 +618,14 @@ async function bakeLists(worker, env, lists, deals, failures) {
   return lists.size;
 }
 
-// One share card per deal in the sitemap, at dist/client/og/deals/<slug>.png (scripts/deal-og.mjs).
+// One share card per deal in the sitemap, served at /og/deals/<slug>.png (scripts/deal-og.mjs).
 // The deal page's og:image names that address, and a deal without a file there gets /og.png from the
 // Worker, so a card that cannot be drawn costs one preview its picture, not the deploy - up to a
 // point: a handful failing is a font or a title, but a tenth failing is the generator being broken,
 // and that fails the deploy so it is seen.
 const CARD_FAILURE_LIMIT = 0.1;
 
-async function bakeShareCards(db, slugs, lists, failures) {
+async function bakeShareCards(db, slugs, lists, packs, failures) {
   // The province a chain's offer is limited to, by name, from the guides index the app has just made
   // (unguidedDeals in app/city-pages.ts), which holds every nationwide offer. The names live in a
   // TypeScript module, and a deploy's Node may be too old to load one.
@@ -550,27 +637,24 @@ async function bakeShareCards(db, slugs, lists, failures) {
         WHERE d.status = 'live'`,
     ).all().map((row) => [row.key, row]),
   );
-  mkdirSync(path.join(CLIENT_DIR, "og", "deals"), { recursive: true });
   let drawn = 0;
   let broken = 0;
-  let wanted = 0;
-  for (const slug of slugs) {
+  const cards = slugs.filter((slug) => rows.has(slug) && SAFE_SLUG.test(slug));
+  const wanted = cards.length;
+  await inBatches(cards, CARD_BATCH, async (slug) => {
     const row = rows.get(slug);
-    if (!row || !SAFE_SLUG.test(slug)) continue;
-    wanted += 1;
     // A chain's offer runs at many branches; naming the one the row happens to carry would be wrong
     // for most of them. One limited to a province says which.
     const chainWide = row.location_scope === "brand" || row.location_scope === "national";
     const where = chainWide ? areas.get(slug) || "" : [row.city, row.region].filter(Boolean).join(", ");
     try {
-      const png = await renderDealImage({ ...row, city: where });
-      writeFileSync(path.join(CLIENT_DIR, "og", "deals", `${slug}.png`), png);
+      packCard(packs, "og-deals", slug, await smallerPng(await renderDealImage({ ...row, city: where })));
       drawn += 1;
     } catch (error) {
       broken += 1;
       log(`no share card for ${slug}: ${error?.message || error}`);
     }
-  }
+  });
   if (wanted && broken / wanted > CARD_FAILURE_LIMIT) failures.push(`${broken} of ${wanted} share cards failed to draw`);
   return drawn;
 }
@@ -584,6 +668,7 @@ async function main() {
   let imageCount = 0;
   const failures = [];
   const lists = new Map();
+  const packs = new Map(PACK_KINDS.map((kind) => [kind, new Map()]));
   try {
     db = openDatabase(exportProductionDatabase(workDir));
 
@@ -617,9 +702,9 @@ async function main() {
     log(`prerendered ${staticPages} of ${STATIC_PAGES.length * LOCALES.length} home, static and sign-in pages`);
     const cityPaths = cityPathsFromSitemap(crawlerFiles["sitemap.xml"]);
     const cityHtml = new Map();
-    const cityPages = await bakeCityPages(worker, env, failures, cityPaths, cityHtml);
+    const cityPages = await bakeCityPages(worker, env, failures, cityPaths, packs, cityHtml);
     log(`prerendered ${cityPages} of ${cityPaths.length} city guide pages`);
-    const cityCards = await bakeCityCards(db, cityHtml, failures);
+    const cityCards = await bakeCityCards(db, cityHtml, packs, failures);
     log(`drew ${cityCards} city guide share cards`);
     const notFoundPages = await bakeNotFoundPages(worker, env, failures);
     log(`prerendered ${notFoundPages} of ${LOCALES.length} not-found pages`);
@@ -650,19 +735,14 @@ async function main() {
         failures.push(`${problem} ${pathname}`);
         continue;
       }
-      // Written as "<slug>.html", not "<slug>/index.html". With Cloudflare's default
-      // auto-trailing-slash handling a directory index is served by redirecting /x to /x/, which
-      // would change every canonical URL on the site; a sibling .html file is served at /x
-      // directly, leaving the URLs exactly as they are today.
-      const outPath = path.join(CLIENT_DIR, locale, "deals", `${slug}.html`);
-      mkdirSync(path.dirname(outPath), { recursive: true });
-      writeFileSync(outPath, html, "utf8");
+      packPage(packs, `deals-${locale}`, slug, html);
       rendered += 1;
     }
 
     // Last, because every page above adds the lists it was made from.
     log(`baked ${await bakeLists(worker, env, lists, targets.length / LOCALES.length, failures)} lists`);
-    imageCount = await bakeShareCards(db, slugs, lists, failures);
+    imageCount = await bakeShareCards(db, slugs, lists, packs, failures);
+    writePacks(packs, failures);
   } finally {
     if (db) db.close();
     rmSync(workDir, { recursive: true, force: true });

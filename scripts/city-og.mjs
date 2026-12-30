@@ -9,8 +9,8 @@
 // Drawn at deploy by scripts/prerender-deals.mjs from the page it has just baked, so the card says
 // exactly what the page says: the city and heading from the hero's data-card-* attributes, the
 // deals, in the page's order, from its ItemList, and each deal's words from the database the page
-// was rendered from. Written to dist/client/og/cities/<city>[/<topic>].png (cityCardPath in
-// app/city-pages.ts), which the Worker hands back as a file, or answers with /og.png when there is
+// was rendered from. Packed with the deals' cards (app/deploy-packs.mjs) and answered by the Worker at
+// /og/cities/<city>[/<topic>].png (cityCardPath in app/city-pages.ts), or with /og.png when there is
 // none.
 import { ImageResponse } from "@vercel/og";
 import { BACKGROUND, CORAL, HEIGHT, INK, MUTED, WIDTH, box, clip, printable, text } from "./deal-og.mjs";

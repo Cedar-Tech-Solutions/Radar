@@ -16,6 +16,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { registerHooks } from "node:module";
+import { asDeployed } from "./packed-assets.mjs";
 
 const ALIAS = `data:text/javascript,${encodeURIComponent(`
 export const env = new Proxy({}, { get: (_target, key) => globalThis.__TEST_ENV__?.[key] });
@@ -224,13 +225,15 @@ test("the proxy's 'no photo' is kept by the browser, and asking again costs no s
   assert.equal(db.asked.length, reads, "a known answer needs no ownership check");
 });
 
-// Pages are streamed on purpose, and an asset-layer file is passed on as the asset layer sent it.
+// Pages are streamed on purpose: a baked deal page is inflated out of its pack as it is sent.
 test("a page is never held to a declared length", async () => {
   const html = "<html><body>baked at deploy</body></html>";
+  const files = asDeployed({ "/en/deals/barley-mow-wings": html });
   const assets = {
     async fetch(request) {
-      if (new URL(request.url).pathname !== "/en/deals/barley-mow-wings") return new Response("Not found", { status: 404 });
-      return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "content-length": String(html.length) } });
+      const file = files[new URL(request.url).pathname];
+      if (!file) return new Response("Not found", { status: 404 });
+      return new Response(file, { headers: { "content-type": "application/octet-stream", "content-length": String(file.length) } });
     },
   };
   const response = await call({ ASSETS: assets }, "https://radar.cheap/en/deals/barley-mow-wings", { headers: { accept: "text/html" } });

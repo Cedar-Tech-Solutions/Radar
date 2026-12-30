@@ -25,6 +25,8 @@ import { storedPhoto } from "./stored-photo";
 import { answerFromShared, sharedAnswerKey } from "../app/deals-answer";
 // The guides' redirect for an address that was a guide (missingPage); imports only the slug helper and the lifecycle SQL.
 import { cityFallback } from "../app/city-pages";
+// The baked deal pages, city guides and share cards, many to a file. Import-free.
+import { packedEntry } from "../app/deploy-packs.mjs";
 // Both import-free, so neither brings anything of the app into the entry beyond its own few lines:
 // the Pro page's currency table and its priced-page marker, and the dashboard's section names.
 import { PRICED_PAGE_MARKER, currencyBucket } from "../app/pricing";
@@ -746,8 +748,9 @@ async function canonicalDealRedirect(request: Request, env: Env, url: URL): Prom
   return new Response(null, { status: 301, headers: { Location: target.toString(), "Cache-Control": "public, max-age=86400" } });
 }
 
-// Deal pages, the home page, the static pages and the sign-in shells (BAKED_PAGES) are prerendered
-// into dist/client at deploy by scripts/prerender-deals.mjs, and wrangler.jsonc lists them under
+// Deal pages, the city guides, the home page, the static pages and the sign-in shells (BAKED_PAGES)
+// are prerendered into dist/client at deploy by scripts/prerender-deals.mjs - the first two packed
+// many to a file (app/deploy-packs.mjs), the rest a file each - and wrangler.jsonc lists them under
 // run_worker_first so this handler sees them BEFORE the asset layer would serve them. That inversion
 // is deliberate: asset matching ignores the query string, and every in-app navigation reaches a
 // deal page with `?return=`, which changes the back link and the per-location distances. Letting
@@ -765,27 +768,8 @@ async function canonicalDealRedirect(request: Request, env: Env, url: URL): Prom
 async function prerenderedPage(request: Request, env: Env, url: URL): Promise<Response | null> {
   if (!env.ASSETS || !isBakedPath(url.pathname)) return null;
   const locale = url.pathname.split("/")[1];
-  // Asked for by path alone. The incoming request's headers are not forwarded: they are what the
-  // asset layer would negotiate against, and this is a fixed file either way. A HEAD asks for the
-  // headers alone.
-  //
-  // Except the one that asks whether the reader's copy is still the page. A baked page is sent
-  // `private, no-cache`, so a browser keeps it and asks before every reuse - and was sent the whole
-  // page again each time, since the question never reached the asset layer. With If-None-Match
-  // passed on, a reader whose copy is this deploy's file is told so (304) and nothing is sent.
   const head = request.method === "HEAD";
-  const assetHeaders: Record<string, string> = { accept: "text/html" };
   const held = request.headers.get("if-none-match");
-  if (held) assetHeaders["if-none-match"] = held;
-  const asset = await env.ASSETS.fetch(new Request(`${url.origin}${url.pathname}`, { method: head ? "HEAD" : "GET", headers: assetHeaders }));
-  if (asset.status !== 200 && asset.status !== 304) {
-    // A deal published since the last deploy has no baked file yet, and neither does anything under
-    // `vinext dev` or a deploy that skipped the prerender. Release the body and fall through to
-    // rendering it, which the colo cache will then hold.
-    await asset.body?.cancel();
-    return null;
-  }
-  const headers = new Headers(asset.headers);
   // A static file carries no Set-Cookie, but the rendered page does — next-intl writes NEXT_LOCALE
   // on every response. Reproduced here so a visitor's locale is remembered whichever path served
   // them; without it, someone arriving on a shared /fr link would later be re-detected from their
@@ -793,11 +777,51 @@ async function prerenderedPage(request: Request, env: Env, url: URL): Promise<Re
   // Secure over https, as next-intl's own cookie is in production (localeCookie in i18n/routing.ts):
   // it holds only a language, but there is no reason for it to travel over plain http either.
   const secure = url.protocol === "https:" ? "; Secure" : "";
-  headers.set("Set-Cookie", `NEXT_LOCALE=${locale}; Path=/; SameSite=lax${secure}`);
-  // The asset layer's own caching headers describe a file; this URL is a page, answered the same
-  // way to every reader, so it is sent as impersonalPage marks every such page. See there.
-  headers.set("Cache-Control", IMPERSONAL_PAGE_CACHE_CONTROL);
-  headers.set(SERVED_HEADER, "baked");
+  const pageHeaders = (headers: Headers) => {
+    headers.set("Set-Cookie", `NEXT_LOCALE=${locale}; Path=/; SameSite=lax${secure}`);
+    // The asset layer's own caching headers describe a file; this URL is a page, answered the same
+    // way to every reader, so it is sent as impersonalPage marks every such page. See there.
+    headers.set("Cache-Control", IMPERSONAL_PAGE_CACHE_CONTROL);
+    headers.set(SERVED_HEADER, "baked");
+    return headers;
+  };
+
+  // A deal page or a city guide: one entry of a pack (app/deploy-packs.mjs), gzipped as the deploy
+  // left it. A miss is a deal published since the last deploy, `vinext dev`, or a deploy that
+  // skipped the prerender, and falls through to rendering, which the colo cache will then hold.
+  const packed = packedPage(url.pathname);
+  if (packed) {
+    const entry = await packedEntry(env.ASSETS, packed.kind, packed.key);
+    if (!entry) return null;
+    const etag = `"${entry.tag}"`;
+    const headers = pageHeaders(new Headers({ "Content-Type": "text/html; charset=utf-8", ETag: etag }));
+    // A baked page is sent `private, no-cache`, so a browser keeps it and asks before every reuse.
+    // A reader whose copy is this deploy's page is told so (304) and nothing is sent.
+    if (held && etagMatches(held, etag)) return new Response(null, { status: 304, headers });
+    if (head) return new Response(null, { status: 200, headers });
+    // Unpacked here, by the runtime's own inflate, and compressed again by the network for the
+    // reader's browser in whatever it accepts. Handing the gzip on as it is would save that, but
+    // only for as long as nothing between here and the reader builds a new Response around the
+    // body - and the mark for a signed-in reader (signedInCopy) has to read the page as text anyway.
+    return new Response(gunzipped(entry.bytes), { status: 200, headers });
+  }
+
+  // The home page, the static pages and the sign-in shells: a file each, asked for by path alone.
+  // The incoming request's headers are not forwarded: they are what the asset layer would negotiate
+  // against, and this is a fixed file either way. A HEAD asks for the headers alone.
+  //
+  // Except the one that asks whether the reader's copy is still the page. With If-None-Match passed
+  // on, a reader whose copy is this deploy's file is told so (304) and nothing is sent.
+  const assetHeaders: Record<string, string> = { accept: "text/html" };
+  if (held) assetHeaders["if-none-match"] = held;
+  const asset = await env.ASSETS.fetch(new Request(`${url.origin}${url.pathname}`, { method: head ? "HEAD" : "GET", headers: assetHeaders }));
+  if (asset.status !== 200 && asset.status !== 304) {
+    // Nothing baked under `vinext dev` or in a deploy that skipped the prerender. Release the body
+    // and fall through to rendering it.
+    await asset.body?.cancel();
+    return null;
+  }
+  const headers = pageHeaders(new Headers(asset.headers));
   if (asset.status === 304) {
     await asset.body?.cancel();
     return new Response(null, { status: 304, headers });
@@ -807,6 +831,43 @@ async function prerenderedPage(request: Request, env: Env, url: URL): Promise<Re
     return new Response(null, { status: 200, headers });
   }
   return new Response(asset.body, { status: 200, headers });
+}
+
+/** The pack a baked page is kept in and its key there (scripts/prerender-deals.mjs writes them under the same names); null for a page that is a file of its own. */
+function packedPage(pathname: string): { kind: string; key: string } | null {
+  const deal = /^\/(en|fr|es)\/deals\/([^/]+)$/.exec(pathname);
+  if (deal) return { kind: `deals-${deal[1]}`, key: deal[2] };
+  if (/^\/en\/cities(\/[^/]+){0,2}$/.test(pathname)) return { kind: "guides", key: pathname.slice("/en/".length) };
+  return null;
+}
+
+/** Whether an If-None-Match header names `etag`, compared weakly as a conditional GET is (RFC 9110 13.1.2). */
+function etagMatches(header: string, etag: string): boolean {
+  if (header.trim() === "*") return true;
+  return header.split(",").some((candidate) => candidate.trim().replace(/^W\//, "") === etag);
+}
+
+/** The bytes a pack holds for a page, inflated as they are read. */
+function gunzipped(bytes: Uint8Array): ReadableStream<Uint8Array> {
+  return new Blob([bytes as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new DecompressionStream("gzip"));
+}
+
+/**
+ * A deal's or a city guide's share card, from its pack. The headers are the ones the file had when
+ * it was one (public/_headers): a day in the browser, since a card changes no more often than a
+ * deploy. Null when the deploy drew no card at that address.
+ */
+async function shareCard(request: Request, env: Env, url: URL): Promise<Response | null> {
+  const match = /^\/og\/(deals|cities)\/(.+)\.png$/.exec(url.pathname);
+  if (!match) return null;
+  const entry = await packedEntry(env.ASSETS, `og-${match[1]}`, match[2]);
+  if (!entry) return null;
+  const etag = `"${entry.tag}"`;
+  const headers = new Headers({ "Content-Type": "image/png", "Cache-Control": "public, max-age=86400", ETag: etag, "X-Content-Type-Options": "nosniff" });
+  const held = request.headers.get("if-none-match");
+  if (held && etagMatches(held, etag)) return new Response(null, { status: 304, headers });
+  headers.set("Content-Length", String(entry.bytes.length));
+  return new Response(request.method === "HEAD" ? null : (entry.bytes as Uint8Array<ArrayBuffer>), { status: 200, headers });
 }
 
 // Addresses that are not a page, answered without the framework.
@@ -1478,16 +1539,14 @@ const worker = {
       });
     }
 
-    // A deal's or a city guide's share card (scripts/deal-og.mjs, scripts/city-og.mjs), a file the
-    // deploy writes, for the same reason every other file is routed here (run_worker_first): so
-    // plain http and www are put right first. The file is handed back as it is. A card that is not
-    // there is a deal or a guide published since the last deploy, or one the generator skipped, and
-    // the site's own image stands in for it until the next deploy rather than a broken preview -
-    // short-lived, so the card is picked up once it exists.
+    // A deal's or a city guide's share card (scripts/deal-og.mjs, scripts/city-og.mjs), which the
+    // deploy draws and packs (app/deploy-packs.mjs). A card that is not there is a deal or a guide
+    // published since the last deploy, or one the generator skipped, and the site's own image stands
+    // in for it until the next deploy rather than a broken preview - short-lived, so the card is
+    // picked up once it exists.
     if ((url.pathname.startsWith("/og/deals/") || url.pathname.startsWith("/og/cities/")) && (request.method === "GET" || request.method === "HEAD")) {
-      const card = env.ASSETS ? await env.ASSETS.fetch(new Request(`${url.origin}${url.pathname}`, { method: request.method })) : null;
-      if (card && card.status === 200) return card;
-      await card?.body?.cancel();
+      const card = await shareCard(request, env, url);
+      if (card) return withSecurityHeaders(card, url);
       return withSecurityHeaders(new Response(null, { status: 302, headers: { Location: "/og.png", "Cache-Control": "public, max-age=3600" } }), url);
     }
 

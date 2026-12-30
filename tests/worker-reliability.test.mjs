@@ -12,6 +12,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { code } from "./source.mjs";
+import { asDeployed } from "./packed-assets.mjs";
 
 // The app reads its bindings from cloudflare:workers; a proxy onto a global lets each test hand the
 // render its own database.
@@ -53,8 +54,10 @@ function hangingD1(log = []) {
   return { prepare: (sql) => statement(sql), batch: () => new Promise(() => {}) };
 }
 
-// The asset binding, holding the baked deal pages named here and nothing else.
-function assets(baked = {}) {
+// The asset binding, holding the baked deal pages named here and nothing else, in the packs a
+// deploy keeps them in.
+function assets(pages = {}) {
+  const baked = asDeployed(pages);
   return {
     async fetch(request) {
       const { pathname } = new URL(request.url);

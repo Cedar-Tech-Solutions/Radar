@@ -15,6 +15,7 @@ import test from "node:test";
 import { registerHooks } from "node:module";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
+import { asDeployed } from "./packed-assets.mjs";
 
 // The app reads its bindings from cloudflare:workers; a proxy onto a global lets each call hand the
 // render its own.
@@ -99,7 +100,9 @@ function storedCopy(body, ageMs, { status = 200, locale = "en" } = {}) {
 
 // The asset binding holding the baked pages named here, answering HEAD with headers alone. Records
 // every address it is asked for.
-function assets(baked = {}) {
+function assets(pages = {}) {
+  // Deal pages and city guides as a deploy holds them: in packs (tests/packed-assets.mjs).
+  const baked = asDeployed(pages);
   const asked = [];
   return {
     asked,
@@ -1273,5 +1276,74 @@ test("the deploy's own files are never served as an address", async () => {
     const response = await call(worker, env, `${ORIGIN}${path}`, { headers: { accept: PAGE } });
     assert.equal(response.status, 404, path);
     assert.doesNotMatch(await response.text(), /baked not found|^\{\}$/, path);
+  }
+});
+
+// Deal pages, city guides and their share cards are kept many to a file (app/deploy-packs.mjs). The
+// Worker answers each from its pack as it answered the file: the page's own bytes, an ETag a browser
+// can ask with, and nothing sent to a reader who already holds this deploy's copy.
+test("a deal page, a city guide and a share card are answered from their packs, with an ETag a reader can ask with", async () => {
+  const worker = await isolate();
+  globalThis.caches = colo();
+  try {
+    const DEAL_PAGE = '<!doctype html><html lang="fr"><body>Ailes à moitié prix</body></html>';
+    const GUIDE = '<!doctype html><html lang="en"><body>the Ottawa guide</body></html>';
+    const CARD = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4, 5]);
+    const env = { DB: hangingD1(), ASSETS: assets({ "/fr/deals/ailes": DEAL_PAGE, "/en/cities/ottawa-on": GUIDE, "/og/deals/ailes.png": CARD, "/og/cities/ottawa-on/wings.png": CARD }), RENDER_DEADLINE_MS: "300" };
+
+    const page = await call(worker, env, `${ORIGIN}/fr/deals/ailes?utm_source=x`, { headers: { accept: PAGE } });
+    assert.equal(page.status, 200);
+    assert.equal(page.headers.get("x-radar-served"), "baked");
+    assert.equal(page.headers.get("content-type"), "text/html; charset=utf-8");
+    assert.equal(page.headers.get("content-encoding"), null, "sent inflated; the network compresses it for the reader");
+    assert.equal(page.headers.get("cache-control"), "private, no-cache");
+    assert.equal(page.headers.get("set-cookie"), "NEXT_LOCALE=fr; Path=/; SameSite=lax; Secure");
+    assert.equal(await page.text(), DEAL_PAGE);
+    const etag = page.headers.get("etag");
+    assert.match(etag, /^"[0-9a-f]{16}"$/);
+    // Nothing but the index and the packs is asked of the asset binding: no file per page exists.
+    assert.ok(env.ASSETS.asked.every((entry) => entry.startsWith("GET /__baked/packs/")), JSON.stringify(env.ASSETS.asked));
+
+    for (const held of [etag, `W/${etag}`, `"other", ${etag}`]) {
+      const unchanged = await call(worker, env, `${ORIGIN}/fr/deals/ailes`, { headers: { accept: PAGE, "if-none-match": held } });
+      assert.equal(unchanged.status, 304, held);
+      assert.equal(unchanged.body, null);
+      assert.equal(unchanged.headers.get("etag"), etag);
+    }
+    const changed = await call(worker, env, `${ORIGIN}/fr/deals/ailes`, { headers: { accept: PAGE, "if-none-match": '"an-older-deploy"' } });
+    assert.equal(changed.status, 200);
+    assert.equal(await changed.text(), DEAL_PAGE);
+    const head = await call(worker, env, `${ORIGIN}/fr/deals/ailes`, { method: "HEAD", headers: { accept: PAGE } });
+    assert.equal(head.status, 200);
+    assert.equal(head.body, null);
+    assert.equal(head.headers.get("etag"), etag);
+
+    // A guide reads nothing of its reader, so a signed-in one gets the same entry, marked.
+    const guide = await call(worker, env, `${ORIGIN}/en/cities/ottawa-on`, { headers: { accept: PAGE } });
+    assert.equal(await guide.text(), GUIDE);
+    const marked = await call(worker, env, `${ORIGIN}/en/cities/ottawa-on`, { headers: { accept: PAGE, cookie: "__session=eyJhbGciOiJSUzI1NiJ9.e30.sig" } });
+    assert.equal(marked.status, 200);
+    assert.equal(await marked.text(), GUIDE.replace("<html", '<html data-signed-in=""'));
+
+    for (const path of ["/og/deals/ailes.png", "/og/cities/ottawa-on/wings.png"]) {
+      const card = await call(worker, env, `${ORIGIN}${path}`);
+      assert.equal(card.status, 200, path);
+      assert.equal(card.headers.get("content-type"), "image/png", path);
+      assert.equal(card.headers.get("cache-control"), "public, max-age=86400", path);
+      assert.equal(card.headers.get("x-content-type-options"), "nosniff", path);
+      assert.match(card.headers.get("content-security-policy"), /default-src 'none'/, path);
+      assert.deepEqual(new Uint8Array(await card.arrayBuffer()), CARD, path);
+      const again = await call(worker, env, `${ORIGIN}${path}`, { headers: { "if-none-match": card.headers.get("etag") } });
+      assert.equal(again.status, 304, path);
+    }
+    // A deal published since the deploy has no card yet: the site's own image stands in.
+    const none = await call(worker, env, `${ORIGIN}/og/deals/published-since.png`);
+    assert.equal(none.status, 302);
+    assert.equal(none.headers.get("location"), "/og.png");
+    // The packs themselves are the Worker's to read, never a reader's.
+    const direct = await call(worker, env, `${ORIGIN}/__baked/packs/index.json`);
+    assert.equal(direct.status, 404);
+  } finally {
+    delete globalThis.caches;
   }
 });

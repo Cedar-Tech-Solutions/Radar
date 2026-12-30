@@ -78,7 +78,8 @@ export function deployList<T>(env: ListEnv, name: string, read: (db: D1Database)
 
 // A list with an entry for every deal is spread over this many files, so that a page parses a few
 // dozen entries to find its own rather than thousands. Not a file per deal: a deploy may hold 20,000
-// files in all on the Workers free plan, and each deal already takes four.
+// files in all on the Workers free plan (the baked pages themselves are packed for the same reason,
+// app/deploy-packs.mjs).
 const ENTRY_FILES = 64;
 
 /** The file an entry is in. Any even spread will do, and only this module has to know it. */
