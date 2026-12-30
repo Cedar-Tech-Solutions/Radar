@@ -26,7 +26,7 @@ const slice = routeSource
   .slice(start, end)
   .replace(/^const DEAL_SQL/m, "export const DEAL_SQL")
   .replace(/^function /gm, "export function ");
-const { DEAL_SQL, groupDeals, postalPrefix, nearRecipient, runsToday } = await load(
+const { DEAL_SQL, groupDeals, postalPrefix, nearRecipient, runsToday, roundupDeals } = await load(
   `const kmBetween = globalThis.__kmBetween;\nconst availabilityFromSchedule = globalThis.__availabilityFromSchedule;\nconst { DEFAULT_AREA_RADIUS_KM, MIN_RADIUS_KM, maxRadiusKm } = globalThis.__radius;\n${slice}`,
 );
 
@@ -157,7 +157,10 @@ test("a roundup carries only what runs that day where the restaurant is", () => 
   assert.equal(runsToday({ schedule: "Daily", timezone: null }, evening), true, "a row with no zone on record is read as it always was");
   // And the catalogue the job reads carries each offer's own branch's zone.
   assert.ok(catalog.length > 0 && catalog.every((deal) => deal.timezone === (deal.city === "Austin" ? "America/Chicago" : "America/Toronto")), "each deal is read in its own branch's zone");
-  assert.match(routeSource, /groupDeals\(rows\.results\)\.filter\(\(deal\) => runsToday\(deal, started\)\)/, "and the job filters the catalogue by it");
+  const all = Array.from({ length: 12 }, (_, i) => ({ ...catalog.find((deal) => deal.id === "ottawa"), id: `o${i}`, schedule: i % 4 ? "Wed" : "Tue" }));
+  const nearby = { ...OTTAWA, postal: "K1P 1J1", city: "Ottawa", radius: 25 };
+  assert.deepEqual(roundupDeals([catalog.find((deal) => deal.id === "chain-excluded"), ...all], nearby, "K1P", at).map((deal) => deal.id),
+    ["o1", "o2", "o3", "o5", "o6", "o7", "o9", "o10"], "and a roundup is the first eight that are near and on, in order");
 });
 
 const postalSource = await readFile(new URL("../app/postal.ts", import.meta.url), "utf8");

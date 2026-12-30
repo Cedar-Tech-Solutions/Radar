@@ -37,11 +37,16 @@ export function safeEqual(a: string, b: string) {
   return mismatch === 0;
 }
 
-/** Whether a job request carries `Authorization: Bearer <secret>`. Refuses when the secret is unset. */
+/**
+ * Whether a job request carries `Authorization: Bearer <secret>`. Refuses when the secret is unset.
+ * Everything after the scheme is compared, not just its first word, so any value the dashboard
+ * accepts works. Whitespace at the ends is dropped, because Headers drops it too.
+ */
 export function hasJobSecret(request: Request, secret: string | undefined) {
-  if (!secret) return false;
-  const provided = /^Bearer\s+(\S+)$/i.exec(request.headers.get("authorization") || "")?.[1] || "";
-  return safeEqual(provided, secret);
+  const expected = secret?.trim();
+  if (!expected) return false;
+  const provided = /^Bearer\s+(.+)$/i.exec(request.headers.get("authorization") || "")?.[1] || "";
+  return safeEqual(provided, expected);
 }
 
 export async function requireSameOrigin(request: Request) {

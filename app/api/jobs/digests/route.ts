@@ -121,6 +121,19 @@ function nearRecipient(deal: DigestDeal, recipient: DigestRecipient, prefix: str
   return !origin && !prefix && !!recipient.city && deal.city === recipient.city;
 }
 
+// The first eight offers, in the catalogue's own order, that are near this person and on today.
+// Near is asked first and the search stops at eight, because reading a schedule is the slow half: it
+// was done for all 3,500 live deals to choose eight, which a Worker's CPU limit has no room for.
+function roundupDeals(catalog: DigestDeal[], recipient: DigestRecipient, prefix: string | null, at: Date) {
+  const chosen: DigestDeal[] = [];
+  for (const deal of catalog) {
+    if (!nearRecipient(deal, recipient, prefix) || !runsToday(deal, at)) continue;
+    chosen.push(deal);
+    if (chosen.length === 8) break;
+  }
+  return chosen;
+}
+
 export async function POST(request:Request) {
   const runtime = env as unknown as Record<string,string>;
   if (!hasJobSecret(request, runtime.EMAIL_JOB_SECRET)) return apiError(401,"INVALID_SCHEDULER","Scheduler authentication failed.");
@@ -165,7 +178,7 @@ export async function POST(request:Request) {
   // read the whole catalogue regardless - a row per deal per branch, every run - to send nothing
   // most of the time.
   let catalogLoad: Promise<DigestDeal[]> | null = null;
-  const loadCatalog = () => (catalogLoad ??= env.DB.prepare(DEAL_SQL).all<DigestDealRow>().then((rows) => groupDeals(rows.results).filter((deal) => runsToday(deal, started))));
+  const loadCatalog = () => (catalogLoad ??= env.DB.prepare(DEAL_SQL).all<DigestDealRow>().then((rows) => groupDeals(rows.results)));
   let attempted = 0,sent = 0,failed = 0;
   // One recipient's bad row must not end everybody else's run. A timezone the runtime does not
   // know makes localParts throw, and before this catch that throw left the loop: nobody after that
@@ -194,7 +207,7 @@ export async function POST(request:Request) {
       attempted++;
       const prefix = postalPrefix(recipient.postal);
       const reach = recipient.radius == null ? recipient : { ...recipient, radius: Math.min(recipient.radius || DEFAULT_AREA_RADIUS_KM, maxRadiusKm(pro)) };
-      const deals = (await loadCatalog()).filter((deal) => nearRecipient(deal, reach, prefix)).slice(0, 8);
+      const deals = roundupDeals(await loadCatalog(), reach, prefix, started);
       if (!deals.length) continue;
 
       if (tokens.length) {

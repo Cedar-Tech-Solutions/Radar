@@ -151,7 +151,7 @@ test("alert copy promises the roundup the digest actually sends", async () => {
   const digest = code(await read("../app/api/jobs/digests/route.ts"));
   // The digest takes the top N live deals near the area, with no filter for new or newly verified
   // ones, and skips a recipient only when there are none.
-  const size = Number(digest.match(/\.filter\(\(deal\) => nearRecipient\(deal, reach, prefix\)\)\.slice\(0, (\d+)\)/)[1]);
+  const size = Number(digest.match(/if \(chosen\.length === (\d+)\) break;/)[1]);
   assert.equal(size, 8);
   const dealSql = digest.slice(digest.indexOf("const DEAL_SQL"), digest.indexOf("function groupDeals"));
   assert.match(dealSql, /WHERE d\.status='live'/);
