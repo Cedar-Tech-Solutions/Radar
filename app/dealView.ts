@@ -61,6 +61,8 @@ export const COMPACT_DEAL_FIELDS = [
   // 'brand' or 'national' for a chain-wide promotion. A 'national' deal has no location at all -
   // no pin, no distance - and its store finder is where a reader goes instead (drizzle/0050).
   "location_scope",
+  // The provinces or states such a deal is limited to, which its card names (drizzle/0205).
+  "offer_regions",
   "restaurant_locator_url",
   // The brand's own site, for its favicon when no logo is stored.
   "restaurant_website",

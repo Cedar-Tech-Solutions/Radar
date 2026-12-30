@@ -6,6 +6,8 @@ import { GatedButton } from "./GatedButton";
 import { EMPTY_GEO, GeoFilter, StatePanel, countryName, geoFromSearch, geoIsSet, matchesGeo, type GeoFilterValue } from "./ui";
 import { useTabState, useWorkspace } from "./workspace";
 import { LIST_PAGE_SIZE, Pager, pageRows } from "../ListScope";
+import { appOnly, displayPromoCode, parseRedemption, type RedemptionMethod } from "../../redemption";
+import { offerArea, soleOfferRegion } from "../../region-names";
 import { describeWindows } from "../../schedule-text";
 import { Card } from "../../templates/Card";
 import {
@@ -46,14 +48,37 @@ function endedBefore(value: string | null, now: number): boolean {
   return !Number.isNaN(time) && time < now;
 }
 
-/** "Halifax, NS B3J" — the parts that are known, never a placeholder. */
+/**
+ * "Halifax, NS B3J" — the parts that are known, never a placeholder. A chain's offer with no branch
+ * says how far it runs instead: "Participating restaurants in Ontario".
+ */
 export function draftPlace(draft: DraftReviewRow): string {
+  if (draft.location_scope === "national") {
+    const area = offerArea(draft.offer_regions, draft.country) || (draft.country ? countryName(draft.country) : "");
+    return area ? `Participating restaurants in ${area}` : "No place recorded";
+  }
   const parts = [draft.city, draft.region, draft.postal].filter(Boolean);
   return parts.join(", ") || (draft.country ? countryName(draft.country) : "No place recorded");
 }
 
+/** Where a draft is, for the place filter: its branch's, or the one province a chain's offer is limited to. */
+const draftGeo = (draft: DraftReviewRow) => ({
+  country: draft.country, region: draft.region || soleOfferRegion(draft.offer_regions), city: draft.city, postal: draft.postal,
+});
+
 const sourceLabel = (readiness: DraftReadiness) =>
   readiness.source === "own" ? "Restaurant's own site" : readiness.source === "directory" ? "Third-party source" : "No source";
+
+/** How a reader gets the offer, as its page will say it. */
+const METHOD_LABEL: Record<RedemptionMethod, string> = {
+  in_store: "At the counter or drive-thru", app: "In the app", online: "On the website", code: "With a promo code",
+};
+
+function redemptionLabel(draft: DraftReviewRow): string {
+  const methods = parseRedemption(draft.redemption);
+  const code = displayPromoCode(draft.promo_code);
+  return [appOnly(methods) ? "App only" : methods.map((method) => METHOD_LABEL[method]).join(", "), code && `Code ${code}`].filter(Boolean).join(" · ");
+}
 
 interface DraftFilters {
   geo: GeoFilterValue;
@@ -65,7 +90,7 @@ interface DraftFilters {
 function filterDrafts(rows: Row[], filters: DraftFilters): Row[] {
   const needle = filters.query.trim().toLowerCase();
   return rows.filter(({ draft, readiness }) => {
-    if (!matchesGeo({ country: draft.country, region: draft.region, city: draft.city, postal: draft.postal }, filters.geo)) return false;
+    if (!matchesGeo(draftGeo(draft), filters.geo)) return false;
     if (filters.ready === "ready" && readiness.blockers.length) return false;
     if (filters.ready === "editor" && !readiness.blockers.length) return false;
     if (needle && !`${draft.restaurant} ${draft.title} ${draft.address || ""}`.toLowerCase().includes(needle)) return false;
@@ -237,7 +262,7 @@ export default function DraftReview({
           </p>
         </div>
       </header>
-      <GeoFilter places={drafts.map((draft) => ({ country: draft.country, region: draft.region, city: draft.city, postal: draft.postal }))} value={geo} onChange={setGeo} label="Filter drafts by place" />
+      <GeoFilter places={drafts.map(draftGeo)} value={geo} onChange={setGeo} label="Filter drafts by place" />
       <div className="sw-drafts-tools">
         <label className="portal-search">
           <Search aria-hidden="true" />
@@ -371,6 +396,7 @@ function DraftDetail({
   children: ReactNode;
 }) {
   const label = `${draft.restaurant}, ${draft.title}`;
+  const redemption = redemptionLabel(draft);
   const scheduleRead = readiness.hasSchedule
     ? "Hours already set in the editor"
     : readiness.windows.length ? `Saves as ${describeWindows(readiness.windows)}` : null;
@@ -404,6 +430,9 @@ function DraftDetail({
               {scheduleRead && <small>{scheduleRead}</small>}
             </dd>
           </div>
+          {(redemption || draft.redemption_note) && (
+            <div><dt>How to get it</dt><dd>{redemption}{draft.redemption_note && <small>{draft.redemption_note}</small>}</dd></div>
+          )}
           {draft.description && <div><dt>Description</dt><dd>{draft.description}</dd></div>}
           {draft.terms && <div><dt>Terms</dt><dd>{draft.terms}</dd></div>}
           {draft.restrictions && <div><dt>Restrictions</dt><dd>{draft.restrictions}</dd></div>}

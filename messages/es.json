@@ -64,6 +64,7 @@
     "similarOffers": "Ofertas similares",
     "guideHeading": "Más en la guía de {city} (en inglés)",
     "alsoHere": "También en este local",
+    "moreFromBrand": "Más ofertas de {brand}",
     "alsoHereToday": "Hoy",
     "defaultDescription": "Oferta de {cuisine} en {city}",
     "marketUS": "Radar EE. UU. · Precios en dólares estadounidenses",
@@ -71,6 +72,7 @@
     "whereHeading": "Dónde obtenerla",
     "nationalBodyUS": "En los restaurantes {brand} participantes de todo Estados Unidos. Los precios y la participación pueden variar según el local.",
     "nationalBodyCA": "En los restaurantes {brand} participantes de todo Canadá. Los precios y la participación pueden variar según el local.",
+    "nationalBodyRegions": "En los restaurantes {brand} participantes de {places}. Los precios y la participación pueden variar según el local.",
     "nationalStates": "{brand} tiene restaurantes en {count, plural, one {# estado} other {# estados}}.",
     "nationalStatesAll": "{brand} tiene restaurantes en los 50 estados.",
     "nationalAlsoIn": "También en {places}.",
@@ -80,6 +82,7 @@
     "noBranchList": "Radar no enumera cada restaurante {brand}. El localizador de la cadena muestra direcciones y horarios.",
     "galleryHeading": "Fotos",
     "nationalNotInRegion": "{brand} no tiene restaurantes en {region}.",
+    "offerNotInRegion": "Esta oferta no está disponible en {region}.",
     "pickedByTip": "Un creador con el que Radar colabora. Su selección no cambia el orden de las ofertas."
   },
   "detailActions": {

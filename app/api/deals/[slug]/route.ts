@@ -8,6 +8,7 @@ import { expiryTimeZone } from "../../../verification";
 import { isSupportedLocale, type SupportedLocale } from "../../../i18n/dealLabels";
 import { normalizedPostal, validPostal } from "../../../api-utils";
 import { regionCode } from "../../../geocode";
+import { offerRegions } from "../../../region-names";
 import { regionForZip } from "../../../zip-regions";
 
 /**
@@ -67,6 +68,8 @@ interface DealDetail {
   restaurant_id: string | null;
   location_id: string | null;
   location_scope: string | null;
+  /** The provinces or states a 'national' deal is limited to, "ON,QC"; null is wherever the chain is (drizzle/0205). */
+  offer_regions: string | null;
   country: string | null;
   redemption: string | null;
   redemption_note: string | null;
@@ -111,7 +114,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
     `SELECT d.id,d.slug,d.restaurant,d.title,d.description,d.category,d.cuisine,d.schedule,d.price,d.price_tier,
             d.terms,d.restrictions,d.city,d.address,d.postal_prefix,d.emoji,d.source_url,d.sponsored,
             d.verification_status,d.verified_at,d.created_at,d.expires_at,${underReviewSql("d")} under_review,
-            d.restaurant_id,d.location_id,d.location_scope,d.redemption,d.redemption_note,d.promo_code,d.photo_url,
+            d.restaurant_id,d.location_id,d.location_scope,d.offer_regions,d.redemption,d.redemption_note,d.promo_code,d.photo_url,
             r.name canonical_restaurant,r.website restaurant_website,r.photo_url restaurant_photo_url,r.logo_url restaurant_logo_url,r.is_chain,
             r.country restaurant_country,r.footprint restaurant_footprint,r.locator_url restaurant_locator_url,
             l.timezone,l.latitude,l.longitude,l.country
@@ -178,6 +181,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
   // stands in for the list, and its footprint says whether the chain trades in the reader's state.
   const national = deal.location_scope === "national";
   const regions = national ? footprintRegions(deal.restaurant_footprint) : null;
+  const limitedTo = national ? offerRegions(deal.offer_regions) : [];
   const [scoped, scopedCount, items, translation] = await Promise.all([
     national ? Promise.resolve({ results: [] as Record<string, unknown>[] }) : listFor(region).all<Record<string, unknown>>(),
     national ? Promise.resolve(null) : countFor(region),
@@ -241,6 +245,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
     // National only: whether the chain trades in the region asked about - false for Del Taco and a
     // Tennessee ZIP - or null when nobody asked or nobody counted.
     in_region: national && region && regions ? regions.includes(region.toUpperCase()) : null,
+    // The same of the offer, when it does not run everywhere its chain does. Its own field: an app
+    // already on a phone reads in_region as false for "has no restaurants there".
+    offered_in_region: region && limitedTo.length ? limitedTo.includes(region.toUpperCase()) : null,
     items: items.results,
   }, { headers: { "cache-control": "public, max-age=60, stale-while-revalidate=300" } });
 }

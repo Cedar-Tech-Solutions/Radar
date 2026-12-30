@@ -64,6 +64,7 @@
     "similarOffers": "Similar offers",
     "guideHeading": "More in the {city} guide",
     "alsoHere": "Also at this location",
+    "moreFromBrand": "More from {brand}",
     "alsoHereToday": "Today",
     "defaultDescription": "{cuisine} offer in {city}",
     "marketUS": "Radar US · Prices in US dollars",
@@ -71,6 +72,7 @@
     "whereHeading": "Where to get it",
     "nationalBodyUS": "At participating {brand} restaurants across the United States. Prices and participation can vary by location.",
     "nationalBodyCA": "At participating {brand} restaurants across Canada. Prices and participation can vary by location.",
+    "nationalBodyRegions": "At participating {brand} restaurants in {places}. Prices and participation can vary by location.",
     "nationalStates": "{brand} has restaurants in {count, plural, one {# state} other {# states}}.",
     "nationalStatesAll": "{brand} has restaurants in all 50 states.",
     "nationalAlsoIn": "Also in {places}.",
@@ -80,6 +82,7 @@
     "noBranchList": "Radar doesn't list each {brand} restaurant. The chain's own locator has addresses and hours.",
     "galleryHeading": "Photos",
     "nationalNotInRegion": "{brand} has no restaurants in {region}.",
+    "offerNotInRegion": "This offer isn’t available in {region}.",
     "pickedByTip": "A creator Radar works with. Picks don't change how deals are ranked."
   },
   "detailActions": {

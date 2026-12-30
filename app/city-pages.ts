@@ -1,5 +1,6 @@
 import { currentDealPredicate } from "./deal-lifecycle";
 import { deployList, type ListEnv } from "./deploy-lists";
+import { offerArea } from "./region-names";
 import { scheduleRowDays, scheduleWeekdays } from "./search";
 import { slugify } from "./slug";
 
@@ -434,6 +435,8 @@ export interface UnguidedDeal {
   national: boolean;
   /** "Kingston"; for a deal with no operating branch on record, the city its listing names; "" for a national one. */
   city: string;
+  /** "Ontario" for a national one limited to it (drizzle/0205); "" for every other deal. */
+  area: string;
   region: string;
   country: string;
 }
@@ -477,17 +480,17 @@ export async function unguidedDeals(db: D1Database): Promise<UnguidedDeal[]> {
        SELECT id, MIN(country || char(31) || region || char(31) || city) AS place FROM placed GROUP BY id
      )
      SELECT d.id, d.slug, d.restaurant, d.title, COALESCE(f.place, '') AS place, d.city AS deal_city,
-            CASE WHEN COALESCE(d.location_scope, '') = 'national' THEN 1 ELSE 0 END AS national
+            CASE WHEN COALESCE(d.location_scope, '') = 'national' THEN 1 ELSE 0 END AS national, d.offer_regions
        FROM deals d LEFT JOIN first_place f ON f.id = d.id
       WHERE ${currentDealPredicate} AND d.id NOT IN (SELECT id FROM guided)
       ORDER BY d.restaurant, d.title, d.id`,
-  ).bind(MIN_CITY_RESTAURANTS).all<{ id: string; slug: string | null; restaurant: string; title: string; place: string; deal_city: string | null; national: number }>();
-  return (results || []).map(({ place, deal_city, national, ...deal }) => {
+  ).bind(MIN_CITY_RESTAURANTS).all<{ id: string; slug: string | null; restaurant: string; title: string; place: string; deal_city: string | null; national: number; offer_regions: string | null }>();
+  return (results || []).map(({ place, deal_city, national, offer_regions, ...deal }) => {
     if (place) {
       const [country = "", region = "", city = ""] = place.split("\u001f");
-      return { ...deal, national: false, city, region, country };
+      return { ...deal, national: false, city, area: "", region, country };
     }
     // No operating branch on record: the city the listing itself names, with no region to file it under.
-    return { ...deal, national: Boolean(national), city: national ? "" : String(deal_city || "").trim(), region: "", country: "" };
+    return { ...deal, national: Boolean(national), city: national ? "" : String(deal_city || "").trim(), area: national ? offerArea(offer_regions) : "", region: "", country: "" };
   });
 }

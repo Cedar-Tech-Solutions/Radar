@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { ExternalLink } from "lucide-react";
 import { ListCount, ListToolbar, listCountLabel, Pager, pageRows, selectRows } from "../../ListScope";
 import { isOpenReport, questionsDeal } from "../../../accuracy-reports";
+import { offerArea } from "../../../region-names";
 import { sqlDate } from "../format";
 import type { AdminReport } from "../types";
 import { EMPTY_GEO, GeoFilter, geoIsSet, matchesGeo, StaffTime, StatePanel, type GeoFilterValue } from "../ui";
@@ -42,7 +43,7 @@ const STATUS_RANK: Record<string, number> = { open: 0, reviewing: 1 };
 
 function placeLabel(report: AdminReport) {
   if (!report.city && (report.location_scope === "brand" || report.location_scope === "national"))
-    return report.location_scope === "brand" ? "Every branch of the chain" : "National offer";
+    return report.location_scope === "brand" ? "Every branch of the chain" : offerArea(report.offer_regions, report.country) || "National offer";
   const parts = [report.city, report.region].filter(Boolean);
   return parts.length ? parts.join(", ") : "Place not recorded";
 }

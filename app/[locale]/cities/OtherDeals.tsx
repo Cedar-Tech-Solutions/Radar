@@ -7,7 +7,7 @@ import type { UnguidedDeal } from "../../city-pages";
 // links in the server HTML, each region a <details> so a page of over a hundred guides does not
 // become a page of several hundred deals for the reader scanning it; a crawler follows them either way.
 
-function DealLinks({ deals, withCity }: { deals: readonly UnguidedDeal[]; withCity: boolean }) {
+function DealLinks({ deals }: { deals: readonly UnguidedDeal[] }) {
   return (
     <ul className="other-deals-list">
       {deals.map((deal) => (
@@ -15,7 +15,7 @@ function DealLinks({ deals, withCity }: { deals: readonly UnguidedDeal[]; withCi
           <ChromeLink href={`/en/deals/${encodeURIComponent(deal.slug || deal.id)}`}>
             <b>{deal.restaurant}</b> {deal.title}
           </ChromeLink>
-          {withCity && deal.city ? <span className="other-deals-city"> · {deal.city}</span> : null}
+          {deal.city || deal.area ? <span className="other-deals-city"> · {deal.city || deal.area}</span> : null}
         </li>
       ))}
     </ul>
@@ -38,7 +38,7 @@ export default function OtherDeals({ deals }: { deals: readonly UnguidedDeal[] }
           {country.regions.map((region) => (
             <details key={region.key}>
               <summary>{region.name} ({region.deals.length})</summary>
-              <DealLinks deals={region.deals} withCity />
+              <DealLinks deals={region.deals} />
             </details>
           ))}
         </div>
@@ -48,7 +48,7 @@ export default function OtherDeals({ deals }: { deals: readonly UnguidedDeal[] }
           <h3>Chains and nationwide offers</h3>
           <details>
             <summary>All nationwide offers ({nationwide.length})</summary>
-            <DealLinks deals={nationwide} withCity={false} />
+            <DealLinks deals={nationwide} />
           </details>
         </div>
       ) : null}

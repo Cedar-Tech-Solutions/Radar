@@ -31,3 +31,23 @@ export function regionName(code: string | null | undefined, country?: string | n
   const table = String(country || "").toUpperCase() === "CA" ? PROVINCES : NAMES;
   return table[key] || PROVINCES[key] || NAMES[key] || key;
 }
+
+/**
+ * The provinces or states a chain's offer is limited to (deals.offer_regions, drizzle/0205), as
+ * codes: "ON,QC" is ["ON", "QC"]. Empty when the offer runs wherever its chain does.
+ */
+export function offerRegions(value: string | null | undefined): string[] {
+  const codes = String(value || "").toUpperCase().split(",").map((code) => code.trim()).filter(Boolean);
+  return [...new Set(codes)].sort();
+}
+
+/** The one province or state an offer is limited to, for a filter that asks for a single place. */
+export function soleOfferRegion(value: string | null | undefined): string | null {
+  const codes = offerRegions(value);
+  return codes.length === 1 ? codes[0] : null;
+}
+
+/** The same as a reader says it: "Ontario", or "Ontario, Quebec". Empty when the offer has no such limit. */
+export function offerArea(value: string | null | undefined, country?: string | null): string {
+  return offerRegions(value).map((code) => regionName(code, country)).join(", ");
+}

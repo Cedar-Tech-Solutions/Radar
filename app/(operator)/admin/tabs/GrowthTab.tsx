@@ -20,6 +20,7 @@ import { ListToolbar, Pager, selectRows } from "../../ListScope";
 import { percent } from "../format";
 import { EMPTY_GEO, GeoFilter, geoIsSet, geoQuery, matchesGeo, StatePanel, type GeoFilterValue } from "../ui";
 import { usePagedRows, useTabState, useWorkspace } from "../workspace";
+import { offerArea } from "../../../region-names";
 import { Card, CardHead } from "../../../templates/Card";
 
 // HOW PEOPLE USE RADAR, for view_analytics.
@@ -48,12 +49,12 @@ interface GrowthOverview {
   };
   trends: { saves: Trend; views: Trend; offers: Trend; searches: Trend };
   mostSaved: {
-    deal_id: string; title: string; restaurant: string; city: string | null; status: string; location_scope: string | null;
+    deal_id: string; title: string; restaurant: string; city: string | null; status: string; location_scope: string | null; offer_regions: string | null;
     region: string | null; country: string | null; saves: number; saves_range: number; saves_prev: number;
   }[];
-  deals: { deal_id: string; title: string; restaurant: string; city: string | null; status: string; location_scope: string | null; views: number; offers: number }[];
+  deals: { deal_id: string; title: string; restaurant: string; city: string | null; status: string; location_scope: string | null; offer_regions: string | null; views: number; offers: number }[];
   quiet: {
-    id: string; title: string; restaurant: string; city: string | null; location_scope: string | null; verification_status: string | null;
+    id: string; title: string; restaurant: string; city: string | null; location_scope: string | null; offer_regions: string | null; verification_status: string | null;
     // Nullable: the column had no default until drizzle/0196, and a row is never trusted to carry one.
     created_at: string | null; region: string | null; country: string | null; last_opened: string | null;
   }[];
@@ -117,9 +118,9 @@ function useGrowthPart<T>(url: string) {
 
 // A brand-wide or national offer has no single place, and a blank city is not a place: neither is
 // ever presented as a city.
-function placeLabel(row: { city?: string | null; location_scope?: string | null }) {
+function placeLabel(row: { city?: string | null; location_scope?: string | null; offer_regions?: string | null; country?: string | null }) {
   if (row.location_scope === "brand") return "Every branch (brand-wide)";
-  if (row.location_scope === "national") return "Nationwide";
+  if (row.location_scope === "national") return offerArea(row.offer_regions, row.country) || "Nationwide";
   return row.city?.trim() || "No city recorded";
 }
 

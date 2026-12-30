@@ -28,6 +28,7 @@ import { COVERAGE_REACH_KM, autoWidenRadius, clampRadius, maxRadiusKm } from "..
 import { canonicalCity, regionCode, type ResolvedLocation } from "../../geocode";
 import { deviceCountry, roughTimezone } from "../../country-at";
 import { displayCity, resolveCityText, resolvePostal, type GeocodeGuard } from "../../postal";
+import { offerRegions } from "../../region-names";
 import { categoryLabel, cuisineLabel } from "../../i18n/staticEnums";
 import { dealLabels, isSupportedLocale, type SupportedLocale } from "../../i18n/dealLabels";
 import { capDealLocations, compactDeal } from "../../dealView";
@@ -108,6 +109,9 @@ interface DealRow {
   // 'brand' when the offer runs at every operating branch of its restaurant (drizzle/0049);
   // 'national' when it runs at a chain whose branches Radar does not hold (drizzle/0050).
   location_scope: string | null;
+  // The provinces or states a 'national' deal is limited to, "ON" or "ON,QC"; null is wherever its
+  // chain has restaurants (drizzle/0205).
+  offer_regions: string | null;
   redemption: string | null;
   redemption_note: string | null;
   promo_code: string | null;
@@ -244,8 +248,8 @@ type NormalizedDeal = Omit<DealRow, "restaurant" | "slug" | "is_chain" | "hidden
    */
   participating_location_count: number;
   /**
-   * A 'national' deal's regions, from its brand's footprint: the states or provinces the chain
-   * trades in. Null when nobody has counted, which places the deal everywhere in its country.
+   * The states or provinces a 'national' deal is placed in: the ones the offer is limited to, else
+   * its brand's footprint. Null when nobody has counted, which places it everywhere in its country.
    */
   footprint_regions?: string[] | null;
   search_keywords: string;
@@ -357,6 +361,8 @@ type ChainOffer = {
   expires_at: string | null;
   expiry_timezone: string | null;
   location_scope: string | null;
+  /** The provinces or states a promotion with no branches is limited to; null is wherever its chain is. */
+  offer_regions: string | null;
   city: string;
   /** How many branches run it; null for a promotion with no branches at all (drizzle/0050). */
   participating_location_count: number | null;
@@ -483,7 +489,7 @@ type DealBase = Omit<NormalizedDeal, "availability" | "available_today" | "avail
  *                      every D1 query and every cache write of a build. Reading a dozen provinces
  *                      for one unplaced search was over that budget before any deal was looked at.
  *   national:<CC>      the promotions with no branch at all, placed by their brand's country and
- *                      footprint (drizzle/0050).
+ *                      footprint (drizzle/0050), or the provinces an offer is limited to (0205).
  *
  * A request for deals by id - the Saved tab - is answered from a shard built for its ids and held
  * by nobody: fifty deals at most, read from D1 as asked.
@@ -731,7 +737,8 @@ const catchUpsInFlight = new Map<string, InFlight>();
 // under one key, which no reader asks for.
 // 15 on 2026-12-29: a revision that begins with the place of the newest change (drizzle/0202), and
 // `builtAt`. A v14 copy cannot say what it has not seen, so it cannot be carried forward.
-const SNAPSHOT_CACHE_VERSION = 15;
+// 16 on 2026-12-30: offer_regions on every deal (drizzle/0205), so a v15 row is a field short.
+const SNAPSHOT_CACHE_VERSION = 16;
 // A fallback, not a source of truth: the in-memory TTL above still decides when a refresh happens.
 // This only bounds how long a colo may hold a copy nothing has refreshed.
 const SNAPSHOT_CACHE_MAX_AGE_S = SNAPSHOT_TTL_MS / 1000;
@@ -1685,12 +1692,14 @@ function buildBases(
       search_text: foldSearch(`${search_keywords} ${normalizedRestaurant} ${deal.title} ${deal.schedule} ${deal.price}`),
     };
     // A national deal has no location and no branches: its brand row says which country it is in
-    // and which regions it trades in, and a request places it by those. See drizzle/0050.
+    // and which regions it trades in, and a request places it by those (drizzle/0050) - or by the
+    // offer's own, when it does not run everywhere the chain does (drizzle/0205).
     if (deal.location_scope === "national") {
+      const limitedTo = offerRegions(deal.offer_regions);
       return {
         ...common,
         country: deal.restaurant_country,
-        footprint_regions: footprintRegions(deal.restaurant_footprint),
+        footprint_regions: limitedTo.length ? limitedTo : footprintRegions(deal.restaurant_footprint),
         chain_location_count: 0,
         participating_location_count: 0,
         chain_locations: [],
@@ -1959,6 +1968,7 @@ function chainOffer(deal: GroupedDeal): ChainOffer {
     expires_at: deal.expires_at ?? null,
     expiry_timezone: deal.expiry_timezone ?? null,
     location_scope: deal.location_scope ?? null,
+    offer_regions: deal.offer_regions ?? null,
     city: deal.city,
     // The snapshot's own total where it measured one, as capDealLocations reads it.
     participating_location_count: deal.location_scope === "national"
@@ -2567,8 +2577,8 @@ export async function GET(request: Request) {
   // Except when the request names deals by id. That is the Saved tab asking for what someone
   // saved, and two saved nights at one bar are two things they saved: grouped, only one of them
   // would come back.
-  // A nationwide promotion in the one list: in the market asked about, and from a chain that trades
-  // in the state or province - an unknown footprint is shown rather than hidden, as below.
+  // A nationwide promotion in the one list: in the market asked about, and one that runs in the state
+  // or province - an unknown footprint is shown rather than hidden, as below.
   const promotionPlaced = (deal: NormalizedDeal) =>
     (!promotionCountry || String(deal.country || "").toUpperCase() === promotionCountry) &&
     (!promotionRegion || !deal.footprint_regions || deal.footprint_regions.includes(promotionRegion));

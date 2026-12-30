@@ -21,6 +21,7 @@ import { dealLabels } from "./i18n/dealLabels";
 import { hasProAccess } from "./entitlement";
 import { POSTAL_STORAGE_KEY, RETURN_STORAGE_KEY } from "./return-path";
 import RedemptionPill from "./RedemptionPill";
+import { offerArea } from "./region-names";
 import { marketOf, type Market } from "./redemption";
 import { guessMarket, parseMarket, readerTimezone, rememberMarket, storedMarket } from "./market";
 import {
@@ -132,6 +133,8 @@ type Deal = {
   chain?: boolean;
   /** 'national' for a promotion with no branch: no address, no distance, no directions (drizzle/0050). */
   location_scope?: string | null;
+  /** The provinces or states such a promotion is limited to, "ON,QC"; absent when it runs wherever the chain does. */
+  offer_regions?: string | null;
   /** A chain's card: what it runs at other times, shown under "Deals from this restaurant on other days". */
   other_day_offers?: OtherDayOffer[];
   hidden_gem: boolean;
@@ -1757,7 +1760,7 @@ export default function HomeClient({ turnstileSiteKey, cityGuides = {}, heroStat
                     {/* A brand Radar only knows one address for is a chain in name and a single
                         restaurant in practice, and "1 confirmed location" tells a reader strictly
                         less than the street it is on. Count locations, not the chain flag. */}
-                    <MapPin /> {d.location_scope === "national" ? tNational("nationwide") : brandLocationCount(d) > 1 ? t(confirmedLocationCount(d) === 1 || !d.participating_locations ? "dealCard.confirmedLocation" : "dealCard.confirmedLocations", { count: confirmedLocationCount(d) }) : `${d.city} · ${d.address}`}
+                    <MapPin /> {d.location_scope === "national" ? offerArea(d.offer_regions, d.country) || tNational("nationwide") : brandLocationCount(d) > 1 ? t(confirmedLocationCount(d) === 1 || !d.participating_locations ? "dealCard.confirmedLocation" : "dealCard.confirmedLocations", { count: confirmedLocationCount(d) }) : `${d.city} · ${d.address}`}
                     {d.distance_km != null && ` · ${t("dealCard.away", { distance: formatDistance(d.distance_km,radiusUnit) })}`}
                   </p>
                   {d.availability && <p className={`availability-line ${d.availability_phase === "now" ? "available" : d.availability_phase === "upcoming" ? "upcoming" : ""}`}><Clock3 /> {d.availability}</p>}

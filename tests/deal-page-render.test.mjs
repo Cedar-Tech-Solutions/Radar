@@ -134,6 +134,21 @@ function database() {
   db.prepare("INSERT INTO restaurants (id,name,cuisine,is_chain,national_chain,website,country,footprint) VALUES ('subway-us','Subway','Sandwiches',1,1,'https://subway.example','US',?)").run(JSON.stringify(footprint));
   deal.run("subway-national", "subway-national", "Subway", "subway-us", null, "Footlong of the day", "Daily", "", "", "", "$6.99", "https://subway.example/deals",
     "live", 1, "verified", sqlStamp(CHECKED), IMPORTED, null, null, "national");
+
+  // A Canadian chain in three provinces, with an offer for Ontario, one for Quebec and one for
+  // everywhere it trades (deals.offer_regions, drizzle/0205).
+  db.prepare("INSERT INTO restaurants (id,name,cuisine,is_chain,national_chain,website,country,footprint,locator_url) VALUES ('maple','Maple Burger','American',1,1,'https://maple.example','CA',?,'https://maple.example/find')")
+    .run(JSON.stringify({ ON: 40, QC: 20, MB: 5 }));
+  const limit = db.prepare("UPDATE deals SET category='Food deal',cuisine='American',offer_regions=?,redemption='app',redemption_note='Scan the offer in the app.' WHERE id=?");
+  for (const [id, title, price, regions] of [
+    ["maple-ontario", "Burger meal for $9.49", "$9.49 plus tax", "ON"],
+    ["maple-quebec", "Poutine for $7.69", "$7.69 plus tax", "QC"],
+    ["maple-canada", "Two meals for $18", "$18 plus tax", null],
+  ]) {
+    deal.run(id, id, "Maple Burger", "maple", null, title, "Daily", "", "", "", price, "https://maple.example/deals",
+      "live", 1, "verified", sqlStamp(CHECKED), IMPORTED, null, null, "national");
+    limit.run(regions, id);
+  }
   return db;
 }
 
@@ -395,6 +410,69 @@ test("a national chain counts fifty states and names DC and the territories apar
   const { html } = await render("/en/deals/subway-national");
   assert.match(html, /Subway has restaurants in all 50 states\. Also in Washington, DC, Guam(?:,)? and Puerto Rico\./);
   assert.doesNotMatch(html, /in 5[1-9] states/);
+});
+
+/** What a reader sees: the page without its scripts, tags and React's markers. */
+const words = (html) => html.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<!-- -->/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+/** The restaurant's other offers, as the page lists them: the heading, then each link and its words. */
+const siblings = (html) => {
+  const start = html.indexOf('<section class="also-here-section">');
+  if (start < 0) return null;
+  const list = html.slice(start, html.indexOf("</section>", start));
+  return {
+    heading: words(list.match(/<h2>[\s\S]*?<\/h2>/)[0]).trim(),
+    offers: Object.fromEntries([...list.matchAll(/<a [^>]*href="[^"]*\/deals\/([^"?]+)[^"]*"[^>]*>([\s\S]*?)<\/a>/g)].map(([, slug, inner]) => [slug, words(inner).trim()])),
+  };
+};
+
+test("a chain's offer limited to a province says which, to readers and to search engines", async () => {
+  const { html } = await render("/en/deals/maple-ontario");
+  assert.equal(titleOf(html), "Burger meal for $9.49 at Maple Burger — Radar", "a chain's title names no place");
+  assert.match(metaContent(html, "description"), /\$9\.49 plus tax\. Daily\. Ontario\. Last checked /);
+  const page = words(html);
+  assert.match(page, /At participating Maple Burger restaurants in Ontario\. Prices and participation can vary by location\./);
+  assert.doesNotMatch(page, /across Canada|has restaurants in \d/, "nor anything about the rest of the country");
+  assert.deepEqual(JSON.parse(jsonLd(html, "Offer")).eligibleRegion, [{ "@type": "State", name: "Ontario" }]);
+  // One with no limit reads as every national offer did.
+  const everywhere = await render("/en/deals/maple-canada");
+  assert.match(words(everywhere.html), /restaurants across Canada\. .*Maple Burger has restaurants in 3 provinces/);
+  assert.deepEqual(JSON.parse(jsonLd(everywhere.html, "Offer")).eligibleRegion, { "@type": "Country", name: "CA" });
+  // And in the reader's language.
+  assert.match(words((await render("/fr/deals/maple-ontario")).html), /Dans les restaurants Maple Burger participants \(Ontario\)\./);
+  assert.match(words((await render("/es/deals/maple-ontario")).html), /En los restaurantes Maple Burger participantes de Ontario\./);
+});
+
+test("read from another province, a limited offer says it isn't there, and never that the chain isn't", async () => {
+  const from = async (slug, postal) => words((await render(`/en/deals/${slug}?postal=${postal}`)).html);
+  const montreal = await from("maple-ontario", "H2X1Y4");
+  assert.match(montreal, /This offer isn’t available in Quebec\./);
+  assert.doesNotMatch(montreal, /has no restaurants in/);
+  const ottawa = await from("maple-ontario", "K1K1A1");
+  assert.doesNotMatch(ottawa, /isn’t available in|has no restaurants in/);
+  // B.C. has none of its restaurants, which is the thing to say there, once.
+  const vancouver = await from("maple-ontario", "V6Z1Y6");
+  assert.match(vancouver, /Maple Burger has no restaurants in British Columbia\./);
+  assert.doesNotMatch(vancouver, /This offer isn’t available/);
+  assert.doesNotMatch(await from("maple-canada", "H2X1Y4"), /isn’t available in|has no restaurants in/);
+});
+
+test("a national offer's page lists the brand's others that run where it does, and where the reader is", async () => {
+  const on = async (path) => siblings((await render(path)).html);
+  // The Quebec price is no use on the Ontario offer's page.
+  const ontario = await on("/en/deals/maple-ontario");
+  assert.equal(ontario.heading, "More from Maple Burger");
+  assert.deepEqual(Object.keys(ontario.offers), ["maple-canada"]);
+  assert.match(ontario.offers["maple-canada"], /Two meals for \$18(?! \()/);
+  // On the one for the whole chain, each narrower offer says where it runs.
+  const everywhere = (await on("/en/deals/maple-canada")).offers;
+  assert.deepEqual(Object.keys(everywhere).sort(), ["maple-ontario", "maple-quebec"]);
+  assert.match(everywhere["maple-ontario"], /Burger meal for \$9\.49 \(Ontario\)/);
+  assert.match(everywhere["maple-quebec"], /Poutine for \$7\.69 \(Quebec\)/);
+  // Told where the reader is, only the ones they can get.
+  assert.deepEqual(Object.keys((await on("/en/deals/maple-canada?postal=H2X1Y4")).offers), ["maple-quebec"]);
+  // A national offer with no others has no list, and a branch's page keeps its own heading.
+  assert.equal(await on("/en/deals/subway-national"), null);
+  assert.equal((await on("/en/deals/corner-wings")).heading, "Also at this location");
 });
 
 test("a Canadian postal code the cache has never seen narrows by its province, and junk says so", async () => {

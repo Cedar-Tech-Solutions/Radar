@@ -33,13 +33,16 @@ const subscribeToNothing = () => () => {};
 // locale the visitor's cookie named - for a crawler with no cookie, from a French page to the
 // English one. A page load of the baked deal page for a reader without a session cookie, a
 // client-side navigation for one with it.
-export default function AlsoHere({ offers, timezone }: { offers: AlsoHereOffer[]; timezone: string | null }) {
+//
+// `heading` says what the offers share: "Also at this location", or "More from McDonald's" on the
+// page of a national offer, which is at no one location.
+export default function AlsoHere({ heading, offers, timezone }: { heading: string; offers: AlsoHereOffer[]; timezone: string | null }) {
   const t = useTranslations("dealDetail");
   const hydrated = useSyncExternalStore(subscribeToNothing, () => true, () => false);
   const now = hydrated ? new Date() : null;
   return (
     <section className="also-here-section">
-      <h2>{t("alsoHere")}</h2>
+      <h2>{heading}</h2>
       <div className="also-here">
         {offers.map((offer) => {
           const today = !!now && availabilityFromSchedule(offer.schedule, now, timezone).eligibleToday;

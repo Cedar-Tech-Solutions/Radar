@@ -27,8 +27,8 @@ import { withChangedDeal } from "../workspace-data";
 import { Card, CardHead } from "../../../templates/Card";
 
 type DealsTabProps = { tab: string };
-/** location_scope comes back on every deals row (SELECT d.*), though AdminDeal does not name it. */
-type InventoryDeal = AdminDeal & { location_scope?: string | null };
+/** location_scope and offer_regions come back on every deals row (SELECT d.*), though AdminDeal does not name them. */
+type InventoryDeal = AdminDeal & { location_scope?: string | null; offer_regions?: string | null };
 
 // Stable empty-list identity so the memo below never allocates a fresh array on the
 // pre-load render, which would defeat its own referential caching.

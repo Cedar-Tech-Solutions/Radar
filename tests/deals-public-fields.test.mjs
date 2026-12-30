@@ -24,7 +24,7 @@ const PUBLIC_FIELDS = new Set([
   "cuisine_label", "schedule", "price", "price_tier", "emoji", "source_url", "sponsored", "active", "status", "locale",
   "city", "postal_prefix", "address", "region", "country", "neighborhood", "timezone", "latitude", "longitude",
   "verified_at", "verification_status", "effective_verification_status", "expires_at", "created_at", "updated_at",
-  "terms", "restrictions", "location_scope", "redemption", "redemption_note", "promo_code", "photo_url",
+  "terms", "restrictions", "location_scope", "offer_regions", "redemption", "redemption_note", "promo_code", "photo_url",
   "restaurant_id", "canonical_restaurant_id", "restaurant_website", "restaurant_photo_url", "restaurant_logo_url",
   "restaurant_locator_url", "amenities", "dietary_options", "accessibility", "is_chain", "hidden_gem", "brand",
   "chain_brand", "service_style", "vertical", "schedule_days", "start_time", "end_time", "recurring", "save_count",

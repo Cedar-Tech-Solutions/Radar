@@ -17,11 +17,13 @@ const alsoHere = () =>
 const messages = (locale) =>
   JSON.parse(readFileSync(new URL(`../messages/${locale}.json`, import.meta.url), "utf8"));
 
+const SIBLINGS = "SELECT d.id,d.slug,d.title,d.price,d.schedule,d.emoji,d.offer_regions FROM deals d";
+
 test("the page lists the rest of the week at the same address", () => {
   const page = source();
-  assert.match(page, /SELECT d\.id,d\.slug,d\.title,d\.price,d\.schedule,d\.emoji FROM deals d/);
-  assert.match(page, /<AlsoHere offers=\{alsoHereOffers\} timezone=\{deal\.timezone\}\/>/);
-  assert.match(alsoHere(), /t\("alsoHere"\)/);
+  assert.ok(page.includes(SIBLINGS));
+  assert.match(page, /<AlsoHere heading=\{national \? t\("moreFromBrand",\{brand:brandName\}\) : t\("alsoHere"\)\} offers=\{alsoHereOffers\} timezone=\{deal\.timezone\}\/>/);
+  assert.match(alsoHere(), /<h2>\{heading\}<\/h2>/);
 });
 
 // The page is prerendered once per deploy, so "today" cannot be decided on the server: the HTML
@@ -40,14 +42,17 @@ test("the week marks today in the browser, in the venue's timezone", () => {
 });
 
 // Scoped to the address, not the brand. On a chain that is the difference between "also here" and
-// "also somewhere in this brand", and only the first is true of the page you are looking at.
+// "also somewhere in this brand", and only the first is true of the page you are looking at. A
+// national offer is at no address, so its page lists the brand's other national offers, under a
+// heading that says so (tests/deal-page-render.test.mjs renders both).
 test("the week is scoped to this address, not the whole brand", () => {
   const page = source();
-  const start = page.indexOf("SELECT d.id,d.slug,d.title,d.price,d.schedule,d.emoji FROM deals d");
-  assert.ok(start > -1);
-  const query = page.slice(start, start + 300);
-  assert.match(query, /d\.restaurant_id=\? AND d\.location_id=\? AND d\.id<>\?/);
-  assert.match(query, /AND \$\{publicDealPredicate\}/, "a deal scheduled for later has no page to link to");
+  const [, national, local, ...others] = page.split(SIBLINGS).map((part) => part.slice(0, 300));
+  assert.ok(national && local && !others.length, "one query for a national offer, one for every other");
+  assert.match(page.slice(0, page.indexOf(SIBLINGS)), /national\s*\?\s*env\.DB\.prepare\(\s*`$/);
+  assert.match(local, /d\.restaurant_id=\? AND d\.location_id=\? AND d\.id<>\?/);
+  assert.match(national, /d\.restaurant_id=\? AND d\.location_scope='national' AND d\.id<>\?/);
+  for (const query of [national, local]) assert.match(query, /AND \$\{publicDealPredicate\}/, "a deal scheduled for later has no page to link to");
   assert.match(page, /\.bind\(deal\.restaurant_id,deal\.location_id,deal\.id\)/);
 });
 
@@ -58,7 +63,7 @@ test("the week is scoped to this address, not the whole brand", () => {
 test("the week is ordered as a week", () => {
   const page = source();
   assert.match(page, /import \{ kmBetween, safeReturnPath, weekRank \} from "\.\.\/\.\.\/\.\.\/search"/);
-  assert.match(page, /\[\.\.\.alsoHere\.results\]\.sort\(\(a, b\) => weekRank\(a\.schedule\) - weekRank\(b\.schedule\)\)/);
+  assert.match(page, /alsoHere\.results\s*\.filter\([^\n]+\)\s*\.sort\(\(a, b\) => weekRank\(a\.schedule\) - weekRank\(b\.schedule\)\)/);
   assert.doesNotMatch(page, /parseScheduleText\(/);
 });
 

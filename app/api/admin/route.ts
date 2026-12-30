@@ -603,6 +603,8 @@ interface WaitlistEntry {
 }
 
 interface DealReadinessRow {
+  location_scope: string | null;
+  national_country: string | null;
   location_id: string | null;
   source_url: string | null;
   schedules: number;
@@ -1241,7 +1243,7 @@ export async function GET(request: Request) {
     // reviewing come first so completed reports never push live ones past the limit.
     gated(wants("reports") && canModerateFeedback, () => db.prepare(
       `SELECT r.id,r.category,r.notes,r.status,r.priority,r.deal_id,r.location_id,r.source_url,r.resolution,r.resolved_at,r.created_at,
-              d.title deal_title,d.restaurant deal_restaurant,d.status deal_status,d.location_scope,
+              d.title deal_title,d.restaurant deal_restaurant,d.status deal_status,d.location_scope,d.offer_regions,
               CASE WHEN r.location_id IS NULL AND d.location_scope IN ('brand','national') THEN NULL ELSE COALESCE(l.city,d.city) END city,
               CASE WHEN r.location_id IS NULL AND d.location_scope IN ('brand','national') THEN NULL ELSE l.region END region,
               COALESCE(l.country,rs.country) country,
@@ -2012,11 +2014,12 @@ async function performAction(current: AppUser, b: AdminActionBody, origin: strin
     // deal and runs it through the same restaurant/location lookup-or-create + geocode logic
     // save_deal uses, using only the deal's own already-stored fields — it never touches
     // status, schedule, or any other field. Safe to run more than once: already-linked deals
-    // are excluded by the WHERE clause, so a repeat run is a no-op.
+    // are excluded by the WHERE clause, so a repeat run is a no-op. So is a chain's offer that has no
+    // branch on purpose (location_scope 'national'), which this would give an address nobody named.
     targetType = "system";
     targetId = "backfill_locations";
     const orphans = await env.DB.prepare(
-      "SELECT id,restaurant,address,city,postal_prefix,source_url,cuisine,category,title,price,description,terms,restrictions FROM deals WHERE deleted_at IS NULL AND (restaurant_id IS NULL OR location_id IS NULL)",
+      "SELECT id,restaurant,address,city,postal_prefix,source_url,cuisine,category,title,price,description,terms,restrictions FROM deals WHERE deleted_at IS NULL AND location_scope IS NOT 'national' AND (restaurant_id IS NULL OR location_id IS NULL)",
     ).all<{ id: string; restaurant: string; address: string; city: string; postal_prefix: string; source_url: string; cuisine: string; category: string; title: string; price: string; description: string | null; terms: string | null; restrictions: string | null }>();
     let fixed = 0;
     const failed: { id: string; error: string }[] = [];
@@ -2078,13 +2081,19 @@ async function performAction(current: AppUser, b: AdminActionBody, origin: strin
       return apiError(422,"INVALID_LIFECYCLE","Invalid lifecycle status.");
     if (status === "live") {
       const ready = await env.DB.prepare(
-        "SELECT d.location_id,d.source_url,(SELECT COUNT(*) FROM deal_schedules s WHERE s.deal_id=d.id) schedules,(SELECT COUNT(*) FROM verification_events v WHERE v.deal_id=d.id AND v.status='verified') verified,(SELECT COUNT(*) FROM deal_locations dl WHERE dl.deal_id=d.id AND dl.eligibility='confirmed') confirmed_locations FROM deals d WHERE d.id=?",
+        "SELECT d.location_scope,r.country national_country,d.location_id,d.source_url,(SELECT COUNT(*) FROM deal_schedules s WHERE s.deal_id=d.id) schedules,(SELECT COUNT(*) FROM verification_events v WHERE v.deal_id=d.id AND v.status='verified') verified,(SELECT COUNT(*) FROM deal_locations dl WHERE dl.deal_id=d.id AND dl.eligibility='confirmed') confirmed_locations FROM deals d LEFT JOIN restaurants r ON r.id=d.restaurant_id WHERE d.id=?",
       )
         .bind(b.id)
         .first<DealReadinessRow>();
       const fields: Record<string, string> = {};
-      if (!ready?.location_id) fields.location = "Restaurant location required";
-      if (!ready?.confirmed_locations) fields.location = "At least one confirmed offer location is required";
+      // A chain's offer with no branch (drizzle/0050) is placed by its brand's country, and has no
+      // address to confirm.
+      if (ready?.location_scope === "national") {
+        if (!ready.national_country) fields.location = "The restaurant's country is required for an offer with no branch";
+      } else {
+        if (!ready?.location_id) fields.location = "Restaurant location required";
+        if (!ready?.confirmed_locations) fields.location = "At least one confirmed offer location is required";
+      }
       if (!ready?.source_url) fields.source_url = "Source URL required";
       if (!ready?.schedules) fields.schedule = "Eligible schedule required";
       if (!ready?.verified) fields.verification = "Verification required";
@@ -2180,11 +2189,13 @@ async function performAction(current: AppUser, b: AdminActionBody, origin: strin
     const plan = planDraftPublish(items, read.results || []);
     if (!plan.publish.length) return Response.json({ ok: true, id: requestId, done: 0, skipped: plan.skipped, warning: "None of these could be published." });
     const ids = plan.publish.map((entry) => entry.id);
+    // One draft per request, so one row was read. A chain's offer with no branch has none to confirm.
+    const confirmed = read.results?.[0]?.location_scope === "national" ? 0 : 1;
     const windows = plan.publish.flatMap((entry) => entry.windows.map((w) => ({
       deal: entry.id, display: formatScheduleText(w.days,w.start,w.end), days: JSON.stringify(w.days), start: w.start, end: w.end, timezone: entry.timezone,
     })));
     const writes = [
-      audit(ids,"verify",null,1),
+      audit(ids,"verify",null,confirmed),
       audit(ids,"lifecycle","live",null),
       ...(windows.length ? [env.DB.prepare(DRAFT_INSERT_SCHEDULES_SQL).bind(JSON.stringify(windows))] : []),
       env.DB.prepare(DRAFT_VERIFY_EVENTS_SQL).bind(current.userId,cleanText(b.notes,500) || "Verified in draft review",JSON.stringify(ids)),

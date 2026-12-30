@@ -53,10 +53,17 @@ test("lists the newest checks first, one line per restaurant, and only public ve
   }
 });
 
-test("names the city for a local deal and none for a chain-wide one", async () => {
+test("names the city for a local deal, the province for a chain's offer limited to one, and none for a chain-wide one", async () => {
   const list = await recentChecks(harness.env.DB);
   assert.equal(list.find((entry) => entry.restaurant === "Pub 19").place, "Ottawa, ON");
   assert.equal(list.find((entry) => entry.restaurant === "Chain Burgers").place, "");
+  const limited = offer({ name: "Ontario Burgers", scope: "national", at: "2026-10-02 09:00:00" });
+  try {
+    db.prepare("UPDATE deals SET offer_regions='ON' WHERE id=?").run(limited);
+    assert.equal((await recentChecks(harness.env.DB)).find((entry) => entry.restaurant === "Ontario Burgers").place, "Ontario");
+  } finally {
+    db.prepare("DELETE FROM deals WHERE id=?").run(limited);
+  }
 });
 
 test("the catalogue's size counts every public deal, the places they run at, and their cities", async () => {

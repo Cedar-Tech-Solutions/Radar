@@ -1,6 +1,7 @@
 import { guideCities, type GuideCity } from "./city-pages";
 import { publicDealPredicate } from "./deal-lifecycle";
 import { deployList, type ListEnv } from "./deploy-lists";
+import { offerArea } from "./region-names";
 
 // What the home page's server HTML says about the catalogue, for a reader who never runs its script.
 //
@@ -22,7 +23,7 @@ export interface RecentCheck {
   slug: string | null;
   restaurant: string;
   title: string;
-  /** "Ottawa, ON", or "" for a chain's brand-wide or national offer, which runs in many cities. */
+  /** "Ottawa, ON", or "" for a chain's brand-wide or national offer, which runs in many cities. "Ontario" for one limited to it. */
   place: string;
   verifiedAt: string;
 }
@@ -120,13 +121,14 @@ type Row = {
   title: string;
   verified_at: string;
   location_scope: string | null;
+  offer_regions: string | null;
   city: string | null;
   region: string | null;
 };
 
 export async function recentChecks(db: D1Database): Promise<RecentCheck[]> {
   const { results } = await db.prepare(
-    `SELECT d.id, d.slug, d.restaurant, d.title, d.verified_at, d.location_scope,
+    `SELECT d.id, d.slug, d.restaurant, d.title, d.verified_at, d.location_scope, d.offer_regions,
             COALESCE(l.city, d.city) AS city, l.region AS region
        FROM deals d LEFT JOIN restaurant_locations l ON l.id = d.location_id
       WHERE ${publicDealPredicate}
@@ -142,14 +144,15 @@ export async function recentChecks(db: D1Database): Promise<RecentCheck[]> {
     if (seen.has(key)) continue;
     seen.add(key);
     // A chain's offer runs at many branches, so naming the one the row happens to carry would be
-    // wrong for most of them (the share cards follow the same rule).
+    // wrong for most of them (the share cards follow the same rule). One limited to a province or two
+    // says so: its price is no use to a reader anywhere else.
     const chainWide = row.location_scope === "brand" || row.location_scope === "national";
     picked.push({
       id: row.id,
       slug: row.slug,
       restaurant: row.restaurant,
       title: row.title,
-      place: chainWide ? "" : [row.city, row.region].filter(Boolean).join(", "),
+      place: chainWide ? offerArea(row.offer_regions) : [row.city, row.region].filter(Boolean).join(", "),
       verifiedAt: row.verified_at,
     });
     if (picked.length === RECENT_CHECKS) break;

@@ -30,7 +30,7 @@
 // It reads the copy a reader sees, like app/alcohol.ts, because that is what is published.
 
 import { namesDrink, referencesAlcohol, READABLE_FIELDS } from "./alcohol";
-import { regionName } from "./region-names";
+import { offerRegions, regionName } from "./region-names";
 import { sourceKind } from "./review-queue";
 import { parseScheduleText, type ScheduleWindow } from "./schedule-text";
 
@@ -423,7 +423,7 @@ export function describeDrinkIssues(issues: readonly DrinkRuleIssue[]): string {
  * One deal as drinkRuleIssues reads it, by id (bind it once). With its schedule windows as JSON,
  * since those, not the schedule text, decide when it runs.
  */
-export const DRINK_RULE_DEAL_SQL = `SELECT d.id,d.restaurant,d.title,d.price,d.description,d.category,d.cuisine,d.terms,d.restrictions,d.schedule,d.source_url,d.location_scope,
+export const DRINK_RULE_DEAL_SQL = `SELECT d.id,d.restaurant,d.title,d.price,d.description,d.category,d.cuisine,d.terms,d.restrictions,d.schedule,d.source_url,d.location_scope,d.offer_regions,
     r.website,r.country national_country,r.footprint,${DEAL_PLACES_SQL} places,
     (SELECT json_group_array(json_object('days',json(s.days),'start',s.start_time,'end',s.end_time)) FROM deal_schedules s WHERE s.deal_id=d.id AND s.start_time IS NOT NULL AND s.end_time IS NOT NULL) windows
   FROM deals d LEFT JOIN restaurants r ON r.id=d.restaurant_id
@@ -449,6 +449,8 @@ export const DRINK_RULE_DEALS_SQL = DRINK_RULE_DEAL_SQL
 export interface DrinkRuleRow extends DrinkRuleDeal {
   id: string;
   footprint: string | null;
+  /** The provinces or states a national chain's offer is limited to (drizzle/0205). */
+  offer_regions?: string | null;
   places: string | null;
   windows: string | null;
 }
@@ -464,9 +466,12 @@ export function drinkIssuesForRow(row: DrinkRuleRow, changes: Partial<DrinkRuleD
   }
   // New schedule text means the windows are about to be re-checked against it; read the text.
   if (changes.schedule !== undefined && changes.schedule !== row.schedule) windows = [];
+  // A chain's offer limited to some provinces runs in those, so their rules bind it as they would
+  // an offer at a branch there; one with no limit runs wherever the chain does.
+  const limitedTo = row.location_scope === "national" ? offerRegions(row.offer_regions) : [];
   return drinkRuleIssues(
-    { ...row, ...changes, national_regions: footprintRegions(row.footprint) },
-    parseDealPlaces(row.places),
+    { ...row, ...changes, national_regions: limitedTo.length ? limitedTo : footprintRegions(row.footprint) },
+    limitedTo.length ? limitedTo.map((region) => ({ region, country: row.national_country ?? null })) : parseDealPlaces(row.places),
     windows,
   );
 }

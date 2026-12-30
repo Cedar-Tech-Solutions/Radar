@@ -1,7 +1,9 @@
 // The deal inventory's and the suggestions queue's rules that are not rendering: where a deal is,
 // what a deep link asks for, and which existing deals a suggestion may duplicate.
 //
-// Pure and import-free (types aside), so tests load it directly and the tabs stay about layout.
+// Pure, so tests load it directly and the tabs stay about layout.
+
+import { offerArea, soleOfferRegion } from "../../region-names";
 
 /** The fields of a deal row these rules read. AdminDeal satisfies it; location_scope is optional there. */
 export interface PlacedDeal {
@@ -14,6 +16,8 @@ export interface PlacedDeal {
   location_region?: string | null;
   location_country?: string | null;
   location_scope?: string | null;
+  /** The provinces or states a national offer is limited to, "ON,QC"; null is wherever its chain is (drizzle/0205). */
+  offer_regions?: string | null;
 }
 
 /**
@@ -25,16 +29,21 @@ export function placeless(deal: Pick<PlacedDeal, "location_scope">): "brand" | "
   return deal.location_scope === "brand" ? "brand" : deal.location_scope === "national" ? "national" : null;
 }
 
-/** Where a deal is, for matchesGeo: a placeless offer is in its country and nowhere narrower. */
+/**
+ * Where a deal is, for matchesGeo: a placeless offer is in its country and nowhere narrower, except
+ * one limited to a single province or state, which is in that.
+ */
 export function dealGeoPlace(deal: PlacedDeal) {
-  if (placeless(deal)) return { country: deal.location_country || null, region: null, city: null, postal: null };
+  if (placeless(deal)) return { country: deal.location_country || null, region: soleOfferRegion(deal.offer_regions), city: null, postal: null };
   return { country: deal.location_country || null, region: deal.location_region || null, city: deal.city || null, postal: deal.full_postal || deal.postal_prefix || null };
 }
 
-/** The Market column: "Brand-wide" or "National" for a placeless offer, else the city and its area. */
+/** The Market column: "Brand-wide", "National" or "Regional" for a placeless offer, else the city and its area. */
 export function dealPlaceLabel(deal: PlacedDeal): { primary: string; secondary: string } {
   const scope = placeless(deal);
   if (scope === "brand") return { primary: "Brand-wide", secondary: `Every ${deal.restaurant} branch` };
+  const area = scope === "national" ? offerArea(deal.offer_regions, deal.location_country) : "";
+  if (area) return { primary: "Regional", secondary: `Across ${area}` };
   if (scope === "national") return { primary: "National", secondary: deal.location_country ? `Across ${deal.location_country === "CA" ? "Canada" : deal.location_country === "US" ? "the United States" : deal.location_country}` : "No single place" };
   return {
     primary: deal.city || "No city recorded",

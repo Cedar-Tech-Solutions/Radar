@@ -20,11 +20,12 @@
 // What a decision does
 // --------------------
 // "Verify and publish" is the single verify (app/api/admin/route.ts) and the lifecycle publish, in
-// one transaction: a verification event, the primary branch confirmed, the deal live. A draft whose
-// schedule is only prose gets the windows app/schedule-text.ts reads from it, which the screen
-// showed the reviewer beside the quote. The client sends the schedule text it showed, and a draft
-// whose text has changed since is skipped, so what is saved is what was read. "Archive" retires a
-// draft that did not hold up.
+// one transaction: a verification event, the primary branch confirmed, the deal live. A chain's
+// offer with no branch (location_scope 'national') has none to confirm. A draft whose schedule is
+// only prose gets the windows app/schedule-text.ts reads from it, which the screen showed the
+// reviewer beside the quote. The client sends the schedule text it showed, and a draft whose text
+// has changed since is skipped, so what is saved is what was read. "Archive" retires a draft that
+// did not hold up.
 //
 // Both write the audit rows the single buttons would (verify, lifecycle), marked as coming from
 // draft review, so the audit log reads the same whichever way it was done.
@@ -43,7 +44,8 @@ export const DRAFT_REVIEW_LIMIT = 300;
 
 /**
  * Every draft, with what the reviewer reads and what publishing needs. Drafts in a market Radar
- * covers first (a published deal there has readers), then the oldest.
+ * covers first (a published deal there has readers), then the oldest. A chain's offer with no branch
+ * is in no one market, and has readers in every one it runs in.
  *
  * Which drafts are on the screen is decided first, from the deals alone, and only those are looked
  * up in the tables beside them: SQLite works out every column of every row before it sorts, so
@@ -51,14 +53,15 @@ export const DRAFT_REVIEW_LIMIT = 300;
  * named because D1 otherwise read every open reminder again for each draft (docs/D1-BUDGET.md).
  */
 export const DRAFT_REVIEW_SQL = `WITH page AS MATERIALIZED (
-    SELECT d.id,${COVERED_SQL} covered FROM deals d
+    SELECT d.id,(${COVERED_SQL} OR d.location_scope IS 'national') covered FROM deals d
      WHERE d.status='draft' AND d.deleted_at IS NULL
      ORDER BY covered DESC,d.created_at,d.id
      LIMIT ${DRAFT_REVIEW_LIMIT}
   )
   SELECT d.id,d.restaurant,d.title,d.emoji,d.category,d.city,d.address,d.price,d.schedule,d.terms,d.restrictions,
     d.expires_at,d.internal_notes,d.source_url,d.location_id,d.verification_status,d.created_at,
-    d.description,d.cuisine,d.location_scope,r.country national_country,r.footprint,${DEAL_PLACES_SQL} places,
+    d.description,d.cuisine,d.redemption,d.redemption_note,d.promo_code,
+    d.location_scope,d.offer_regions,r.country national_country,r.footprint,${DEAL_PLACES_SQL} places,
     r.website,l.region region,COALESCE(l.country,r.country) country,COALESCE(l.full_postal,l.postal_prefix) postal,
     (SELECT COUNT(*) FROM deal_schedules s WHERE s.deal_id=d.id) schedules,
     (SELECT COUNT(*) FROM deal_locations dl WHERE dl.deal_id=d.id AND dl.location_id=d.location_id) offer_location,
@@ -101,7 +104,13 @@ export interface DraftReviewRow {
   covered: number | boolean | null;
   description?: string | null;
   cuisine?: string | null;
+  /** How the offer is redeemed, which its page prints (app/redemption.ts). */
+  redemption?: string | null;
+  redemption_note?: string | null;
+  promo_code?: string | null;
   location_scope?: string | null;
+  /** The provinces or states a national chain's offer is limited to (drizzle/0205). */
+  offer_regions?: string | null;
   national_country?: string | null;
   footprint?: string | null;
   /** Where its branches are, for the drink rules (DEAL_PLACES_SQL). */
@@ -130,7 +139,7 @@ export interface DraftReadiness {
 }
 
 type ReadinessInput = Pick<DraftReviewRow, "schedule" | "source_url" | "location_id" | "schedules" | "offer_location" | "website">
-  & Partial<Pick<DraftReviewRow, "restaurant" | "title" | "price" | "category" | "terms" | "restrictions" | "description" | "cuisine" | "location_scope" | "national_country" | "footprint" | "places">>;
+  & Partial<Pick<DraftReviewRow, "restaurant" | "title" | "price" | "category" | "terms" | "restrictions" | "description" | "cuisine" | "location_scope" | "offer_regions" | "national_country" | "footprint" | "places">>;
 
 /** What publishing this draft from the review screen would write, and what stops it. */
 export function draftReadiness(row: ReadinessInput): DraftReadiness {
@@ -138,7 +147,9 @@ export function draftReadiness(row: ReadinessInput): DraftReadiness {
   const windows = hasSchedule ? [] : parseScheduleText(row.schedule);
   const blockers: DraftBlocker[] = [];
   if (!row.source_url?.trim()) blockers.push("no_source");
-  if (!row.location_id || !Number(row.offer_location)) blockers.push("no_location");
+  // A chain's offer with no branch is placed by its brand row's country (drizzle/0050).
+  const placed = row.location_scope === "national" ? row.national_country : row.location_id && Number(row.offer_location);
+  if (!placed) blockers.push("no_location");
   if (!hasSchedule && !windows.length) blockers.push("unreadable_schedule");
   const drinkIssues = drinkIssuesForRow({
     ...row, id: "", footprint: row.footprint ?? null, places: row.places ?? null, windows: JSON.stringify(windows),
@@ -187,7 +198,7 @@ export function parseDraftBatchItems(value: unknown): DraftBatchItem[] | null {
 
 /** What the decision reads back about the requested deal, just before writing. */
 export const DRAFT_BATCH_READ_SQL = `SELECT d.id,d.status,d.schedule,d.source_url,d.location_id,r.website,l.timezone,
-    d.restaurant,d.title,d.price,d.category,d.terms,d.restrictions,d.description,d.cuisine,d.location_scope,r.country national_country,r.footprint,${DEAL_PLACES_SQL} places,
+    d.restaurant,d.title,d.price,d.category,d.terms,d.restrictions,d.description,d.cuisine,d.location_scope,d.offer_regions,r.country national_country,r.footprint,${DEAL_PLACES_SQL} places,
     (SELECT COUNT(*) FROM deal_schedules s WHERE s.deal_id=d.id) schedules,
     (SELECT COUNT(*) FROM deal_locations dl WHERE dl.deal_id=d.id AND dl.location_id=d.location_id) offer_location
   FROM deals d LEFT JOIN restaurants r ON r.id=d.restaurant_id LEFT JOIN restaurant_locations l ON l.id=d.location_id

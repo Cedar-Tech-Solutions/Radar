@@ -78,6 +78,13 @@ test("a brand-wide or national offer is never shown or filtered as a city", () =
   assert.deepEqual(inventory.dealPlaceLabel(local), { primary: "Halifax", secondary: "NS · B3J 1A1" });
   assert.deepEqual(inventory.dealGeoPlace(brand), { country: "CA", region: null, city: null, postal: null });
   assert.deepEqual(inventory.dealGeoPlace(local), { country: "CA", region: "NS", city: "Halifax", postal: "B3J 1A1" });
+  // One limited to a province (drizzle/0205) is shown and filtered as that province, still as no city.
+  const ontario = { ...national, offer_regions: "ON" };
+  assert.deepEqual(inventory.dealPlaceLabel(ontario), { primary: "Regional", secondary: "Across Ontario" });
+  assert.deepEqual(inventory.dealGeoPlace(ontario), { country: "CA", region: "ON", city: null, postal: null });
+  // Two provinces are not one to filter by.
+  assert.deepEqual(inventory.dealPlaceLabel({ ...national, offer_regions: "ON,QC" }), { primary: "Regional", secondary: "Across Ontario, Quebec" });
+  assert.deepEqual(inventory.dealGeoPlace({ ...national, offer_regions: "ON,QC" }), { country: "CA", region: null, city: null, postal: null });
 });
 
 test("deep links name a deal and a status the inventory knows", () => {

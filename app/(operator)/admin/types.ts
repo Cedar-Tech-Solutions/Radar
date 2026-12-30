@@ -144,6 +144,8 @@ export interface AdminReport {
   deal_restaurant?: string | null;
   deal_status?: string | null;
   location_scope?: string | null;
+  /** The provinces or states a national deal is limited to (drizzle/0205). */
+  offer_regions?: string | null;
   // The reported branch, else the deal's own; no city/region/postal for a brand-wide or national deal.
   city?: string | null;
   region?: string | null;

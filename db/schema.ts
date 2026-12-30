@@ -102,6 +102,9 @@ export const deals = sqliteTable(
     // A restaurant manager saying from the portal that the deal is still running (drizzle/0069).
     // Owner-sourced, so never a check: verifiedAt and verificationStatus stay staff-only.
     ownerConfirmedAt: text("owner_confirmed_at"),
+    // The provinces or states a 'national' deal is limited to, as a comma-separated set of codes:
+    // "ON", "ON,QC". NULL is wherever its chain has restaurants (drizzle/0205).
+    offerRegions: text("offer_regions"),
   },
   (t) => [
     // Unused by the current search query (postal/radius filtering happens in JS, not SQL) —

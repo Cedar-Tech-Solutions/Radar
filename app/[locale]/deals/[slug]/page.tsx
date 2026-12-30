@@ -36,7 +36,7 @@ import { dealPageTitle, effectiveVerificationStatus, offerPrice, sentences, spli
 import { translatedAlternates } from "../../../alternates";
 import { getSiteOrigin } from "../../../siteMetadata";
 import { CURRENCY, appOnly, displayPromoCode, marketOf, parseRedemption, type RedemptionMethod } from "../../../redemption";
-import { regionName } from "../../../region-names";
+import { offerArea, offerRegions, regionName } from "../../../region-names";
 import { referencesAlcohol } from "../../../alcohol";
 import { drinkJurisdiction } from "../../../drink-rules";
 import { cityGuide, cityGuideOrIndex, cityPath, guidePlacement, type CityKey } from "../../../city-pages";
@@ -125,6 +125,8 @@ interface DealDetailRow {
   // 'brand' when the offer runs at every operating branch (drizzle/0049); 'national' when it runs
   // at a chain whose branches Radar does not hold, and the brand row places it (drizzle/0050).
   location_scope: string | null;
+  /** The provinces or states a 'national' deal is limited to, "ON,QC"; null is wherever the chain is (drizzle/0205). */
+  offer_regions: string | null;
   redemption: string | null;
   redemption_note: string | null;
   promo_code: string | null;
@@ -166,6 +168,16 @@ function footprintRegions(raw: string | null): string[] {
   } catch {
     return [];
   }
+}
+
+/** How many of the restaurant's other offers the page lists. */
+const SIBLING_OFFERS = 8;
+
+type SiblingOffer = AlsoHereOffer & { offer_regions: string | null };
+
+/** Whether two sets of regions meet. An empty one is no limit: an offer that runs everywhere its chain does. */
+function sharesRegion(a: string[], b: string[]): boolean {
+  return !a.length || !b.length || a.some((region) => b.includes(region));
 }
 
 interface VerificationEventRow {
@@ -344,11 +356,13 @@ function titleCity(deal: DealDetailRow): string | null {
 }
 
 /**
- * Where the offer is, for the meta description: "1200 Bank St, Ottawa". Nothing for a national or
- * brand-wide deal: the branch the row points at is one of many, not where the offer is.
+ * Where the offer is, for the meta description: "1200 Bank St, Ottawa". A chain's offer that runs in
+ * one province says "Ontario", and one that runs everywhere the chain does says nothing, as a
+ * brand-wide deal does: the branch the row points at is one of many, not where the offer is.
  */
 function dealPlace(deal: DealDetailRow): string {
-  if (deal.location_scope === "national" || deal.location_scope === "brand") return "";
+  if (deal.location_scope === "national") return offerArea(deal.offer_regions, deal.restaurant_country);
+  if (deal.location_scope === "brand") return "";
   const address = (deal.branch_address || deal.address || "").trim();
   const city = (deal.branch_city || deal.city || "").trim();
   if (address && city && address.toLowerCase().includes(city.toLowerCase())) return address;
@@ -632,12 +646,22 @@ export default async function DealPage({params,searchParams}:{params:Promise<{sl
     // Scoped to location_id, not restaurant_id: on a chain that is the difference between "also
     // here" and "also somewhere in this brand", and only the first is true of the address this
     // page is about.
-    env.DB.prepare(
-      `SELECT d.id,d.slug,d.title,d.price,d.schedule,d.emoji FROM deals d
-        WHERE d.restaurant_id=? AND d.location_id=? AND d.id<>?
-          AND ${publicDealPredicate}
-        LIMIT 8`,
-    ).bind(deal.restaurant_id,deal.location_id,deal.id).all<AlsoHereOffer>(),
+    //
+    // A national offer is about no address. Its page lists the brand's other national offers, which
+    // is the only way to most of them: the brand has one card in the list, with one offer on it.
+    national
+      ? env.DB.prepare(
+        `SELECT d.id,d.slug,d.title,d.price,d.schedule,d.emoji,d.offer_regions FROM deals d
+          WHERE d.restaurant_id=? AND d.location_scope='national' AND d.id<>?
+            AND ${publicDealPredicate}
+          LIMIT 40`,
+      ).bind(deal.restaurant_id,deal.id).all<SiblingOffer>()
+      : env.DB.prepare(
+        `SELECT d.id,d.slug,d.title,d.price,d.schedule,d.emoji,d.offer_regions FROM deals d
+          WHERE d.restaurant_id=? AND d.location_id=? AND d.id<>?
+            AND ${publicDealPredicate}
+          LIMIT ${SIBLING_OFFERS}`,
+      ).bind(deal.restaurant_id,deal.location_id,deal.id).all<SiblingOffer>(),
     // How many this offer has - see locationCount above. Asked on every render rather than only when
     // the list is scoped, because the rows above are capped and so no longer speak for the total.
     locationCount,
@@ -720,10 +744,16 @@ export default async function DealPage({params,searchParams}:{params:Promise<{sl
   const gallery = galleryPhotos(deal.restaurant_gallery);
   const brandName = deal.canonical_restaurant || deal.restaurant;
   const regions = national ? footprintRegions(deal.restaurant_footprint) : [];
+  // The provinces or states this offer is limited to, when it does not run everywhere the chain does.
+  const limitedTo = national ? offerRegions(deal.offer_regions) : [];
+  const limitedArea = national ? offerArea(deal.offer_regions, market) : "";
   // A drink deal says whose prices they are, the legal age where it runs, and to drink
   // responsibly: one line in the terms (app/drink-rules.ts). A national chain's is placed by
-  // footprint, not a branch, so it says it doesn't run where state law forbids it.
-  const drinkRule = !national && referencesAlcohol(deal) ? drinkJurisdiction(deal.country, deal.region) : null;
+  // footprint, not a branch, so it says it doesn't run where state law forbids it - unless it is
+  // limited to one province or state, whose rules are then the ones to name.
+  const drinkRule = !referencesAlcohol(deal) ? null
+    : !national ? drinkJurisdiction(deal.country, deal.region)
+    : limitedTo.length === 1 ? drinkJurisdiction(market, limitedTo[0]) : null;
   const drinkNote = drinkRule
     ? t("drinkNote", { place: regionName(drinkRule.region, drinkRule.country), age: drinkRule.drinkingAge })
     : national && (deal.restaurant_country || "").toUpperCase() === "US" && referencesAlcohol(deal) ? t("drinkNoteNational") : null;
@@ -731,7 +761,7 @@ export default async function DealPage({params,searchParams}:{params:Promise<{sl
   // territories by name: counted together they had Subway "in 55 states". A Canadian footprint is
   // provinces and territories, and its sentence already says so.
   const usFootprint = national && market !== "CA" && regions.length > 1 ? splitUsFootprint(regions) : null;
-  const footprintLine = !national || regions.length < 2 ? null
+  const footprintLine = !national || limitedTo.length || regions.length < 2 ? null
     : !usFootprint ? t("nationalProvinces",{brand:brandName,count:regions.length})
     : [
         usFootprint.states === 50 ? t("nationalStatesAll",{brand:brandName})
@@ -741,7 +771,10 @@ export default async function DealPage({params,searchParams}:{params:Promise<{sl
   // A reader who has told us where they are, at a chain whose footprint does not reach there: Del
   // Taco's national price is no use to a Knoxville ZIP, and the page says so rather than letting
   // the store finder break the news.
-  const notInRegion = national && area?.region && regions.length ? !regions.includes(area.region.toUpperCase()) : false;
+  const readerRegion = national && area?.region ? area.region.toUpperCase() : null;
+  const notInRegion = Boolean(readerRegion && regions.length && !regions.includes(readerRegion));
+  // The chain is there and this offer is not: an Ontario price, read from Montreal.
+  const notOffered = Boolean(readerRegion && !notInRegion && limitedTo.length && !limitedTo.includes(readerRegion));
   const locatorUrl = safeHref(deal.restaurant_locator_url);
   const tRedemption = await getTranslations("redemption");
   const tMarket = await getTranslations("market");
@@ -818,7 +851,16 @@ export default async function DealPage({params,searchParams}:{params:Promise<{sl
   // days. This used parseScheduleText, which reads days only as part of a time window and so found
   // nothing in a bare "Wed" - Montana's whole week sorted as unknown and kept whatever order D1
   // returned. weekRank uses the availability line's own reading; see app/search.ts.
-  const alsoHereOffers = [...alsoHere.results].sort((a, b) => weekRank(a.schedule) - weekRank(b.schedule));
+  // A national offer's list leaves out the ones that run only where this one does not, or where the
+  // reader is not, and names the province of any that is narrower than this one.
+  const alsoHereOffers: AlsoHereOffer[] = alsoHere.results
+    .filter((offer) => sharesRegion(limitedTo, offerRegions(offer.offer_regions)) && sharesRegion(readerRegion ? [readerRegion] : [], offerRegions(offer.offer_regions)))
+    .sort((a, b) => weekRank(a.schedule) - weekRank(b.schedule))
+    .slice(0, SIBLING_OFFERS)
+    .map(({ offer_regions: regionsOf, ...offer }) => {
+      const area = national ? offerArea(regionsOf, market) : "";
+      return area && area !== limitedArea ? { ...offer, title: `${offer.title} (${area})` } : offer;
+    });
   // A national deal has no city to go back to: its market's nationwide list is where it was found.
   const defaultReturn = national || !deal.city ? `/${locale}${market ? `?country=${market}` : ""}` : `/${locale}?city=${encodeURIComponent(deal.city)}`;
   const returnPath = safeReturnPath(rawReturn,defaultReturn);
@@ -856,8 +898,10 @@ export default async function DealPage({params,searchParams}:{params:Promise<{sl
     category: deal.category,
     ...(validFrom && !Number.isNaN(validFrom.getTime()) ? { validFrom: validFrom.toISOString() } : {}),
     ...(lastDay ? { priceValidUntil: lastDay } : {}),
-    // A national promotion has no branch to name; where it can be had is the country it runs in.
-    ...(national && market ? { eligibleRegion: { "@type": "Country", name: market } } : {}),
+    // A national promotion has no branch to name; where it can be had is the country it runs in, or
+    // the provinces it is limited to.
+    ...(limitedTo.length ? { eligibleRegion: limitedTo.map((code) => ({ "@type": "State", name: regionName(code, market) })) }
+      : national && market ? { eligibleRegion: { "@type": "Country", name: market } } : {}),
     seller: {
       "@type": "Restaurant",
       name: restaurantName,
@@ -913,7 +957,7 @@ export default async function DealPage({params,searchParams}:{params:Promise<{sl
           {deal.hidden_gem ? <span className="gem-badge">{t("hiddenGem")}</span> : null}
           {expiring && <span className={`expiring-badge${hasExpired(deal.expires_at) ? " expired" : ""}`}>{expiring}</span>}
         </div>
-        <p>{displayDescription || t("defaultDescription",{cuisine:cuisineLabel(deal.cuisine,locale),city:deal.city || marketName})}</p>
+        <p>{displayDescription || t("defaultDescription",{cuisine:cuisineLabel(deal.cuisine,locale),city:deal.city || limitedArea || marketName})}</p>
         {/* The credit links back to the creator's own tracked link rather than off-site: it is
             the one URL Radar controls, it shows the rest of what they picked, and it means a
             reader arriving from the byline is attributed to them like any other visit. A plain
@@ -980,7 +1024,7 @@ export default async function DealPage({params,searchParams}:{params:Promise<{sl
     )}
     <section className="terms-section"><div className="terms-card"><div className="terms-card-head"><h2>{t("termsRestrictions")}</h2><OfferLink dealId={deal.id} href={deal.source_url} label={t("viewOfficialOffer")}/></div><p>{displayTerms || t("seeSourceForTerms")}</p>{displayRestrictions && <p className="terms-restrictions"><b>{t("restrictions")}</b> {displayRestrictions}</p>}{drinkNote && <p className="terms-drink-note">{drinkNote}</p>}</div></section>
     {!!items.results.length && <section className="deal-items-section"><h2>{t("whatsIncluded")}</h2><ul className="deal-items-list">{items.results.map((item) => <li key={item.id}><span className="deal-item-name">{item.name}</span><span className="deal-item-prices">{item.original_price && <s className="deal-item-original">{item.original_price}</s>}<b className="deal-item-discounted">{item.discounted_price}</b></span></li>)}</ul></section>}
-    {!!alsoHereOffers.length && <AlsoHere offers={alsoHereOffers} timezone={deal.timezone}/>}
+    {!!alsoHereOffers.length && <AlsoHere heading={national ? t("moreFromBrand",{brand:brandName}) : t("alsoHere")} offers={alsoHereOffers} timezone={deal.timezone}/>}
     {/* The map is rendered by OfferLocations, not here: it belongs to whichever branch the reader
         has selected, and that selection lives in the picker. */}
     {gallery.length > 1 && (
@@ -994,9 +1038,10 @@ export default async function DealPage({params,searchParams}:{params:Promise<{sl
       // chain's own store finder, and what the page can say is which country and how many states.
       <section className="national-where">
         <h2>{t("whereHeading")}</h2>
-        <p>{t(market === "CA" ? "nationalBodyCA" : "nationalBodyUS",{brand:brandName})}</p>
+        <p>{limitedArea ? t("nationalBodyRegions",{brand:brandName,places:limitedArea}) : t(market === "CA" ? "nationalBodyCA" : "nationalBodyUS",{brand:brandName})}</p>
         {footprintLine && <p className="national-footprint">{footprintLine}</p>}
-        {notInRegion && area && <p className="national-not-here">{t("nationalNotInRegion",{brand:brandName,region:regionName(area.region,market)})}</p>}
+        {notInRegion && <p className="national-not-here">{t("nationalNotInRegion",{brand:brandName,region:regionName(readerRegion,market)})}</p>}
+        {notOffered && <p className="national-not-here">{t("offerNotInRegion",{region:regionName(readerRegion,market)})}</p>}
         {locatorUrl && <a className="national-locator" href={locatorUrl} target="_blank" rel="noreferrer">{t("findLocation",{brand:brandName})} ↗</a>}
         <p className="national-note">{t("noBranchList",{brand:brandName})}</p>
       </section>

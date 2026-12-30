@@ -130,7 +130,7 @@ async function readOverview(range: Range) {
     // beside each so a deal losing its audience shows. Joined to the branch for the place: a
     // brand-wide or national offer has no single city and is never shown as having one.
     env.DB.prepare(
-      `SELECT f.deal_id,d.title,d.restaurant,d.city,d.status,d.location_scope,l.region,COALESCE(l.country,r.country) country,
+      `SELECT f.deal_id,d.title,d.restaurant,d.city,d.status,d.location_scope,d.offer_regions,l.region,COALESCE(l.country,r.country) country,
               COUNT(*) saves,
               COALESCE(SUM(f.created_at>=datetime('now',?)),0) saves_range,
               COALESCE(SUM(f.created_at>=datetime('now',?) AND f.created_at<datetime('now',?)),0) saves_prev
@@ -142,7 +142,7 @@ async function readOverview(range: Range) {
     // click-through rate; summed into one "clicks" number, the useful half disappears. Joined to
     // deals so a click on something since deleted drops out rather than showing as a nameless row.
     env.DB.prepare(
-      `SELECT pe.entity_id deal_id,d.title,d.restaurant,d.city,d.status,d.location_scope,
+      `SELECT pe.entity_id deal_id,d.title,d.restaurant,d.city,d.status,d.location_scope,d.offer_regions,
               COALESCE(SUM(json_extract(pe.properties,'$.kind')='view'),0) views,
               COALESCE(SUM(json_extract(pe.properties,'$.kind')='offer'),0) offers
          FROM product_events pe JOIN deals d ON d.id=pe.entity_id AND d.deleted_at IS NULL
@@ -161,7 +161,7 @@ async function readOverview(range: Range) {
     // more than the whole account may read in a day (docs/D1-BUDGET.md). Walked oldest first by
     // created_at, each deal looking up its own clicks, the list is full after about 3,000.
     env.DB.prepare(
-      `SELECT d.id,d.title,d.restaurant,d.city,d.location_scope,d.verification_status,d.created_at,l.region,COALESCE(l.country,r.country) country,
+      `SELECT d.id,d.title,d.restaurant,d.city,d.location_scope,d.offer_regions,d.verification_status,d.created_at,l.region,COALESCE(l.country,r.country) country,
               (SELECT MAX(pe.created_at) FROM product_events pe INDEXED BY idx_product_events_entity_type WHERE pe.entity_id=d.id AND pe.type='deal_click') last_opened
          FROM deals d INDEXED BY idx_deals_created_at LEFT JOIN restaurants r ON r.id=d.restaurant_id LEFT JOIN restaurant_locations l ON l.id=d.location_id
         WHERE ${publicDealPredicate}
@@ -355,6 +355,7 @@ interface MostSavedRow {
   city: string | null;
   status: string;
   location_scope: string | null;
+  offer_regions: string | null;
   region: string | null;
   country: string | null;
   saves: number;
@@ -369,6 +370,7 @@ interface DealPerformanceRow {
   city: string | null;
   status: string;
   location_scope: string | null;
+  offer_regions: string | null;
   views: number;
   offers: number;
 }
@@ -379,6 +381,7 @@ interface QuietRow {
   restaurant: string;
   city: string | null;
   location_scope: string | null;
+  offer_regions: string | null;
   verification_status: string | null;
   created_at: string | null;
   region: string | null;

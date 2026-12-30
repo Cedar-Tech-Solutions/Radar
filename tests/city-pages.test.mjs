@@ -41,6 +41,7 @@ offer({ name: "Taco Place", title: "Taco Tuesday", on: ["Tue"] });
 offer({ name: "Toronto Wings", title: "Half-price wings", city: "Toronto" });
 offer({ name: "Gone Wings", title: "Half-price wings", status: "archived" });
 offer({ name: "National Wings", title: "Wings for everyone", scope: "national" });
+db.prepare("UPDATE deals SET offer_regions='ON' WHERE id=?").run(offer({ name: "Ontario Wings", title: "Wings for Ontario", scope: "national" }).did);
 offer({ name: "Closed Wings", title: "Half-price wings", branchStatus: "closed" });
 
 const listed = await cityDeals(harness.env.DB, OTTAWA);
@@ -48,7 +49,7 @@ const listed = await cityDeals(harness.env.DB, OTTAWA);
 test("the guide lists Ottawa's live deals and nothing from elsewhere, ended, closed or national", () => {
   const names = listed.map((entry) => entry.restaurant);
   assert.equal(listed.length, 12);
-  for (const left of ["Toronto Wings", "Gone Wings", "National Wings", "Closed Wings"]) assert.ok(!names.includes(left), `${left} is not an Ottawa deal`);
+  for (const left of ["Toronto Wings", "Gone Wings", "National Wings", "Ontario Wings", "Closed Wings"]) assert.ok(!names.includes(left), `${left} is not an Ottawa deal`);
 });
 
 test("a topic is a page only with enough restaurants in it", () => {
@@ -153,6 +154,9 @@ test("the deals no guide lists are the small cities', the national ones and thos
   );
   assert.equal(byName["National Wings"]?.national, true, "a national promotion is listed as nationwide");
   assert.equal(byName["National Wings"]?.city, "");
+  // Unless it is limited to a province (drizzle/0205), which its line on the index then names.
+  assert.deepEqual([byName["National Wings"]?.area, byName["Ontario Wings"]?.area, byName["Ontario Wings"]?.national], ["", "Ontario", true]);
+  assert.match(code(readFileSync(new URL("../app/[locale]/cities/OtherDeals.tsx", import.meta.url), "utf8")), / · \{deal\.city \|\| deal\.area\}/);
   assert.equal(byName["Closed Wings"]?.city, "Ottawa", "no operating branch: the city the listing names");
   assert.equal(byName["Closed Wings"]?.country, "");
   assert.ok(!byName["Gone Wings"], "an archived deal is not public");

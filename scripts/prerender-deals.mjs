@@ -538,7 +538,11 @@ async function bakeLists(worker, env, lists, deals, failures) {
 // and that fails the deploy so it is seen.
 const CARD_FAILURE_LIMIT = 0.1;
 
-async function bakeShareCards(db, slugs, failures) {
+async function bakeShareCards(db, slugs, lists, failures) {
+  // The province a chain's offer is limited to, by name, from the guides index the app has just made
+  // (unguidedDeals in app/city-pages.ts), which holds every nationwide offer. The names live in a
+  // TypeScript module, and a deploy's Node may be too old to load one.
+  const areas = new Map((lists.get("unguided-deals") || []).map((deal) => [deal.slug || deal.id, deal.area || ""]));
   const rows = new Map(
     db.prepare(
       `SELECT COALESCE(d.slug, d.id) AS key, d.restaurant, d.title, d.price, d.schedule, d.category, d.location_scope, COALESCE(l.city, d.city) AS city, l.region
@@ -555,9 +559,9 @@ async function bakeShareCards(db, slugs, failures) {
     if (!row || !SAFE_SLUG.test(slug)) continue;
     wanted += 1;
     // A chain's offer runs at many branches; naming the one the row happens to carry would be wrong
-    // for most of them.
+    // for most of them. One limited to a province says which.
     const chainWide = row.location_scope === "brand" || row.location_scope === "national";
-    const where = chainWide ? "" : [row.city, row.region].filter(Boolean).join(", ");
+    const where = chainWide ? areas.get(slug) || "" : [row.city, row.region].filter(Boolean).join(", ");
     try {
       const png = await renderDealImage({ ...row, city: where });
       writeFileSync(path.join(CLIENT_DIR, "og", "deals", `${slug}.png`), png);
@@ -658,7 +662,7 @@ async function main() {
 
     // Last, because every page above adds the lists it was made from.
     log(`baked ${await bakeLists(worker, env, lists, targets.length / LOCALES.length, failures)} lists`);
-    imageCount = await bakeShareCards(db, slugs, failures);
+    imageCount = await bakeShareCards(db, slugs, lists, failures);
   } finally {
     if (db) db.close();
     rmSync(workDir, { recursive: true, force: true });
